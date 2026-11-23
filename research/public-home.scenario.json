@@ -1,0 +1,61 @@
+{
+  "browser": {
+    "mode": "launch",
+    "executable_path": "/Volumes/Power/projects/curius/.tools/browsers/chromium-1148/chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+    "headless": true
+  },
+  "start_url": {
+    "url": "https://curius.app"
+  },
+  "actions": [
+    {
+      "step_id": "body-visible",
+      "action": "wait_for",
+      "locator": {
+        "kind": "css",
+        "selector": "body"
+      },
+      "state": "visible",
+      "timeout_ms": 20000
+    },
+    {
+      "step_id": "profile",
+      "action": "goto",
+      "destination": {
+        "url": "https://curius.app/amir-gamil"
+      },
+      "wait_until": "load",
+      "timeout_ms": 30000
+    },
+    {
+      "step_id": "profile-body",
+      "action": "wait_for",
+      "locator": {
+        "kind": "css",
+        "selector": "body"
+      },
+      "state": "visible",
+      "timeout_ms": 20000
+    }
+  ],
+  "capture": {
+    "after_each_step": [
+      "url",
+      "dom",
+      "accessibility"
+    ],
+    "at_end": [
+      "url",
+      "dom",
+      "accessibility",
+      "screenshot"
+    ],
+    "events": [
+      "network",
+      "page-errors"
+    ],
+    "network": {
+      "response_body": true
+    }
+  }
+}

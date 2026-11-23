@@ -2,6 +2,17 @@
 
 Base URL: `https://curius.app/api`
 
+Evidence note (2026-11-23): treat this as a working reference, not a verified
+server specification. The live website bundle includes closely matching API
+documentation. Descriptions of ranking, storage, ML, and Typesense are
+documentation claims unless corroborated by runtime evidence; no server source
+was obtained. Read the [live HTTP findings](docs/research/live-api.md),
+[website client contracts](docs/research/website-contracts.md), and
+[investigation status](docs/research/README.md) for verified behavior and gaps.
+In particular, missing authentication returned HTTP **400** in the public probes,
+unset bookmark flags can be **null**, and `followingLinks` is not a complete
+enumeration of followed users.
+
 ## Authentication
 
 Most read endpoints are public. Authenticated endpoints require a JWT token in the `Authorization` header:
@@ -531,9 +542,9 @@ Additional fields: `major`, `interests`, `expertise`, `school`, `github`, `websi
 | link | string | URL |
 | title | string | Title |
 | snippet | string | Description / excerpt |
-| favorite | boolean | Favorited |
+| favorite | boolean or null | Favorited; import preserves unset values |
 | rating | number | User rating (0–5) |
-| toRead | boolean | In reading queue |
+| toRead | boolean or null | In reading queue; null observed on public shelves |
 | createdBy | number | User ID of creator |
 | createdDate | string | Created timestamp |
 | metadata | object | Crawled metadata |
@@ -559,7 +570,7 @@ Additional fields: `topics` (Topic[]), `highlights` (Highlight[]), `comments` (C
 | userId | number | Owner user ID |
 | linkId | number | Associated link ID |
 | highlight | string | Highlighted text |
-| position | number | Position in document |
+| position | number or object | Position in document; shipped PDF client passes geometry objects (runtime persistence unverified) |
 | leftContext | string | Text before highlight |
 | rightContext | string | Text after highlight |
 

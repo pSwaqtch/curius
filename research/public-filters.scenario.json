@@ -1,0 +1,97 @@
+{
+  "browser": {
+    "mode": "launch",
+    "executable_path": "/Volumes/Power/projects/curius/.tools/browsers/chromium-1148/chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+    "headless": true
+  },
+  "start_url": {
+    "url": "https://curius.app/raffi-hotter"
+  },
+  "actions": [
+    {
+      "step_id": "bookshelf-ready",
+      "action": "wait_for",
+      "locator": {
+        "kind": "role",
+        "role": "link",
+        "name": "Opinion | The Anthropic I.P.O. Will Change the Future of A.I. - The New York Times"
+      },
+      "state": "visible",
+      "timeout_ms": 30000
+    },
+    {
+      "step_id": "favorites",
+      "action": "click",
+      "locator": {
+        "kind": "css",
+        "selector": ".css-stb5b6 > div:nth-child(3)"
+      },
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "favorite-response",
+      "action": "request",
+      "method": "GET",
+      "path": "/api/users/30/links?favorited=1&page=0",
+      "expected_status": [
+        200
+      ]
+    },
+    {
+      "step_id": "to-read",
+      "action": "click",
+      "locator": {
+        "kind": "css",
+        "selector": ".css-stb5b6 > div:nth-child(4)"
+      },
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "read-later-response",
+      "action": "request",
+      "method": "GET",
+      "path": "/api/users/30/links?toRead=1&page=0",
+      "expected_status": [
+        200
+      ]
+    },
+    {
+      "step_id": "search",
+      "action": "fill",
+      "locator": {
+        "kind": "css",
+        "selector": "input[placeholder=\"Search bookmarks on Curius\"]"
+      },
+      "value": {
+        "source": "literal",
+        "value": "Opinion"
+      },
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "search-settle",
+      "action": "wait_for_timeout",
+      "duration_ms": 1500
+    }
+  ],
+  "capture": {
+    "after_each_step": [
+      "url",
+      "dom",
+      "accessibility"
+    ],
+    "at_end": [
+      "url",
+      "dom",
+      "accessibility",
+      "screenshot"
+    ],
+    "events": [
+      "network",
+      "page-errors"
+    ],
+    "network": {
+      "response_body": true
+    }
+  }
+}

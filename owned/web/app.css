@@ -1,0 +1,91 @@
+/* Preserve Curius's compact reading workspace with a fully local visual shell. */
+:root {
+  --c-bg: #1a1b1e;
+  --c-surface: #212226;
+  --c-surface-2: #25262b;
+  --c-surface-3: #2c2d33;
+  --c-border: #2c2d31;
+  --c-border-strong: #414146;
+  --c-text: #e4e4e7;
+  --c-text-2: #b4b4bc;
+  --c-muted: #8b8b93;
+  --c-accent: #e6cf00;
+  font-family: "Source Sans Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--c-text);
+  background: var(--c-bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+a { color: inherit; }
+button, input, select { font: inherit; }
+button, select { cursor: pointer; }
+button, select, input { color: var(--c-text); }
+button { border: 0; background: transparent; }
+:is(a, button, input, select):focus-visible { outline: 2px solid var(--c-accent); outline-offset: 4px; }
+.skip-link { position: fixed; top: -80px; left: 16px; z-index: 2; padding: 12px; background: var(--c-surface); }
+.skip-link:focus { top: 8px; }
+.desk-header { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 72px; max-width: 1600px; margin: auto; padding: 16px 28px; }
+.wordmark { flex-shrink: 0; font: 500 27px/1 Georgia, serif; text-decoration: none; letter-spacing: -.8px; }
+.wordmark span { color: var(--c-muted); font: 12px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: 0; }
+.desk-header nav { display: flex; align-items: center; gap: 16px; min-width: 0; font-size: 12px; }
+.desk-header nav > :is(a, button) { min-height: 36px; display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
+.desk-header nav > :is(a, button):hover { color: var(--c-accent); }
+.desk-header select { max-width: 180px; min-width: 0; border: 0; border-bottom: 1px solid var(--c-border); padding: 7px 22px 7px 0; background: var(--c-bg); }
+.profile-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+#preference-status { max-width: 750px; margin: 0 auto; padding-inline: 24px; font-size: 12px; color: var(--c-muted); }
+#preference-status:empty { display: none; }
+#boot { max-width: 750px; margin: 100px auto; padding: 24px; color: var(--c-text-2); font-size: 14px; }
+#boot-retry { border-bottom: 1px solid var(--c-accent); padding: 8px 0; }
+#curius-workspace { --workspace-side-top: 112px; height: calc(100dvh - 72px); padding-top: 40px; padding-bottom: 28px; }
+#curius-workspace, #curius-workspace .workspace-heading h2, #curius-workspace .shelf-item-title, #curius-workspace .recent-save { font-family: inherit; }
+.workspace-todos { grid-column: 1; }
+.reading-desk { grid-column: 2; min-width: 0; height: 100%; display: flex; flex-direction: column; }
+.reading-desk h1 { font: 400 clamp(28px, 2.6vw, 40px)/1.15 Georgia, serif; letter-spacing: -.9px; margin: 7px 0 14px; }
+.archive-status { font-size: 11px; color: var(--c-muted); margin: 0 0 28px; line-height: 1.6; }
+.desk-search { display: flex; gap: 8px; margin-bottom: 32px; padding: 7px 0; border-bottom: 1px solid var(--c-border-strong); }
+.desk-search input { min-width: 0; width: 100%; background: transparent; border: 0; padding: 8px 0; font-size: 15px; }
+.desk-search input::placeholder { color: var(--c-muted); }
+.desk-search button { padding: 8px 0 8px 12px; color: var(--c-text-2); font-size: 12px; }
+.desk-search button:hover { color: var(--c-accent); }
+.desk-recents { min-height: 0; display: flex; flex-direction: column; }
+.desk-recents h2 { font-size: 15px; font-weight: 500; line-height: 1.4; margin: 0 0 12px; }
+.archive-history-notice { margin: 0 0 8px; color: var(--c-muted); font-size: 12px; line-height: 1.6; }
+.archive-history-notice:empty { display: none; }
+.search-results { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.search-status { margin: 0 0 12px; color: var(--c-muted); font-size: 12px; }
+.results-list .shelf-item-title { font-size: 15px; white-space: normal; }
+.results-list .shelf-item-domain { flex-shrink: 0; }
+.results-list .shelf-item { padding-block: 15px; }
+.workspace-bookshelf { grid-column: 3; }
+.workspace-panel { top: 0; max-height: 100%; }
+.workspace-heading h2 { font-size: 18px; }
+.shelf-search, .shelf-tabs button[aria-selected="true"], .shelf-close:hover { background: var(--c-surface-2); }
+.shelf-tag { color: var(--c-text-2); background: var(--c-surface-3); }
+.shelf-note { color: var(--c-text-2); }
+.todo-item, .recent-save { border-color: var(--c-border); }
+.recent-person { color: var(--c-text-2); }
+.recent-title, .recent-person { text-decoration: none; }
+.todo-form input::placeholder { font-size: 12px; }
+.todo-form button, .todo-remove { min-width: 40px; min-height: 40px; }
+.shelf-close { width: 40px; height: 40px; }
+@media (max-width: 1180px) {
+  .desk-header { padding-inline: 20px; }
+  #curius-workspace { gap: 20px; }
+}
+@media (max-width: 900px) {
+  .desk-header { flex-wrap: wrap; gap: 16px; padding: 20px 24px 4px; }
+  .desk-header nav { gap: 16px; flex-wrap: wrap; }
+  .desk-header select { max-width: 150px; }
+  #curius-workspace { height: auto; min-height: calc(100dvh - 110px); padding: 32px 24px; }
+  .reading-desk { order: 0; width: 100%; }
+  .reading-desk h1 { font-size: 32px; }
+  .workspace-panel { max-height: none; }
+  .workspace-bookshelf { order: 1; }
+  .workspace-todos { order: 2; }
+  .desk-header nav > :is(a, button), .desk-header select { min-height: 44px; }
+  .archive-status { margin-bottom: 20px; }
+  .search-results { overflow: visible; }
+  .results-list .shelf-item-headline { flex-wrap: wrap; }
+  .results-list .shelf-item-domain { max-width: 100%; }
+}

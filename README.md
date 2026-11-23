@@ -6,6 +6,24 @@ Work around [Curius](https://curius.app) — a bookmarking / reading tool.
     explorer/          React + d3 client for browsing that API
     dark-theme/        dark theme for the Chrome extension and the website
                        new-tab workspace: todos, recent links, on-demand bookshelf
+    owned/             independent local frontend + SQLite archive, GET-only migration stage
+    docs/research/     verified contracts, unknowns, and migration progress
+    research/          REA scenario inputs and evidence index (raw captures stay local)
+    tools/             pinned REA launcher and bounded live API probe
+
+## Independent implementation
+
+The [owned archive](owned/README.md) runs a separately authored frontend and
+SQLite-backed API without the original compiled frontend or Curius runtime
+services. It imports public bookshelves losslessly, preserving annotations,
+topics, and per-user save state. This is a read-only migration stage; continue
+using the existing extension for saves and social operations.
+
+See the [investigation and migration ledger](docs/research/README.md) for observed
+behavior, source-derived contracts, incomplete coverage, and remaining features.
+REA is cloned at `.tools/rea`; [setup and reproduction](docs/research/rea-setup.md)
+describe the pinned local CLI. The clone, raw evidence, snapshots, and database
+are intentionally excluded from Git.
 
 ## Setup
 

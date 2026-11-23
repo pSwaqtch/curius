@@ -1,0 +1,42 @@
+{
+  "browser": {
+    "mode": "launch",
+    "executable_path": "/Volumes/Power/projects/curius/.tools/browsers/chromium-1148/chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+    "headless": true
+  },
+  "start_url": {
+    "url": "https://curius.app/raffi-hotter"
+  },
+  "actions": [
+    {
+      "step_id": "bookshelf-ready",
+      "action": "wait_for",
+      "locator": {
+        "kind": "css",
+        "selector": "time"
+      },
+      "state": "visible",
+      "timeout_ms": 30000
+    }
+  ],
+  "capture": {
+    "after_each_step": [
+      "url",
+      "dom",
+      "accessibility"
+    ],
+    "at_end": [
+      "url",
+      "dom",
+      "accessibility",
+      "screenshot"
+    ],
+    "events": [
+      "network",
+      "page-errors"
+    ],
+    "network": {
+      "response_body": true
+    }
+  }
+}

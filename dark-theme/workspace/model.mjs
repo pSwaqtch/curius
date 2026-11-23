@@ -1,7 +1,7 @@
 /** Normalize public bookshelf records and select only the current user's annotations. */
 
 /** @typedef {{id: number, link: string, title: string, snippet?: string,
- * favorite?: boolean, toRead?: boolean, createdDate?: string, modifiedDate?: string,
+ * favorite?: boolean | null, toRead?: boolean | null, createdDate?: string, modifiedDate?: string,
  * topics?: Array<{topic: string}>,
  * comments?: Array<{userId?: number, user?: {id: number}, text?: string}>,
  * highlights?: Array<{userId?: number, user?: {id: number}, highlight?: string, comment?: string}>}} SavedLink

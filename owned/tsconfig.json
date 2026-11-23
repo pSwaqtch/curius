@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM"],
+    "paths": {
+      "/workspace/*": ["../dark-theme/workspace/*"]
+    }
+  },
+  "include": ["web/app.mjs", "../dark-theme/workspace/chrome.d.ts"]
+}

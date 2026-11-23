@@ -1,0 +1,135 @@
+{
+  "browser": {
+    "mode": "launch",
+    "executable_path": "/Volumes/Power/projects/curius/.tools/browsers/chromium-1148/chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+    "headless": true
+  },
+  "start_url": {
+    "url": "http://127.0.0.1:8765"
+  },
+  "actions": [
+    {
+      "step_id": "desk-ready",
+      "action": "wait_for",
+      "locator": {
+        "kind": "css",
+        "selector": "#curius-workspace:not([hidden])"
+      },
+      "state": "visible",
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "open-bookshelf",
+      "action": "click",
+      "locator": {
+        "kind": "role",
+        "role": "button",
+        "name": "Bookshelf"
+      },
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "saved-page",
+      "action": "wait_for",
+      "locator": {
+        "kind": "css",
+        "selector": ".shelf-list > .shelf-item:first-child"
+      },
+      "state": "visible",
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "favorites",
+      "action": "click",
+      "locator": {
+        "kind": "role",
+        "role": "tab",
+        "name": "Favorites"
+      },
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "favorites-loaded",
+      "action": "request",
+      "method": "GET",
+      "path": "/api/users/30/links?favorited=1",
+      "expected_status": [
+        200
+      ],
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "notes",
+      "action": "click",
+      "locator": {
+        "kind": "role",
+        "role": "tab",
+        "name": "Notes"
+      },
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "note-visible",
+      "action": "wait_for",
+      "locator": {
+        "kind": "css",
+        "selector": ".shelf-list > .shelf-item:first-child .shelf-note:first-of-type"
+      },
+      "state": "visible",
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "search",
+      "action": "fill",
+      "locator": {
+        "kind": "css",
+        "selector": ".desk-search input"
+      },
+      "value": {
+        "source": "literal",
+        "value": "AI"
+      },
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "search-submit",
+      "action": "click",
+      "locator": {
+        "kind": "role",
+        "role": "button",
+        "name": "Search"
+      },
+      "timeout_ms": 10000
+    },
+    {
+      "step_id": "search-result",
+      "action": "wait_for",
+      "locator": {
+        "kind": "css",
+        "selector": ".results-list > .shelf-item:first-child"
+      },
+      "state": "visible",
+      "timeout_ms": 10000
+    }
+  ],
+  "capture": {
+    "after_each_step": [
+      "url",
+      "dom",
+      "accessibility"
+    ],
+    "at_end": [
+      "url",
+      "dom",
+      "accessibility",
+      "screenshot"
+    ],
+    "events": [
+      "network",
+      "page-errors"
+    ],
+    "network": {
+      "response_body": true
+    }
+  }
+}

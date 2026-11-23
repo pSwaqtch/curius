@@ -1,0 +1,301 @@
+{
+  "date": "2026-11-23",
+  "reaVersion": "6.10.1",
+  "nodeVersion": "24.22.3",
+  "records": [
+    {
+      "kind": "static-client",
+      "operation": "analyze_javascript_application",
+      "evidenceId": "ev_be6730d697944d65669483f6296db7a1c804da0b8ef604f743b0f2d9c6024960",
+      "localBundle": "research/local/extension-full.rea.json",
+      "bundleSha256": "c7b898879a4011bbd96f595963c842449966287fe8b45c1e110a0d9bc807297c",
+      "reproducer": null,
+      "limitations": [
+        "Alias selection expansion was conservatively bounded (maximum 512 additional selector states); selected paths remain unknown. Semantic alias-selections budget reached: semantic_precision.alias_selections=512 additional selector states (default 512). Increase semantic_precision.alias_selections on the next analysis call (analyze_javascript_application or analyze_web_bundle); no REA restart is required. Worker memory, transfer and graph-retention limits remain independent. Cyclic or unsupported evaluations remain unknown regardless of budget.",
+        "Caller-selected source analysis leaves 18 inventoried files outside analysis scope. Inventory identity covers the complete artifact; relationships through unselected sources remain unknown.",
+        "CommonJS and ESM binding relationships were recovered from inert syntax and resolved only within the inventoried artifact container.",
+        "Graph coverage is incomplete; unavailable facts remain explicit and must not be read as absence.",
+        "JavaScript and HTML were parsed as inert text; bundle bootstrap code was never executed.",
+        "Static imports, entrypoints, workers, endpoints, and storage relationships do not prove runtime execution.",
+        "Static paths and relationships may remain unresolved when expressions are dynamic or obfuscated.",
+        "Webpack/Rspack factories were recovered from AST literals; REA did not invoke push handlers or bundle bootstrap code.",
+        "dist/extension.js: Resource constraint during analyze_javascript_application: JavaScript member-mutation analysis scheduled more than 524288 alias states for one source",
+        "dist/helper.js: Resource constraint during analyze_javascript_application: JavaScript member-mutation analysis scheduled more than 524288 alias states for one source",
+        "dist/newtab.js: Resource constraint during analyze_javascript_application: JavaScript member-mutation analysis scheduled more than 524288 alias states for one source"
+      ],
+      "artifactSha256": "2b9360e9e79e22bed2ed82f883010d3b33ab6d0b48c5c479cc6fbbe641c449b0",
+      "sourceSelection": {
+        "requested_paths": [
+          "service_worker.js",
+          "dist/newtab.js",
+          "dist/extension.js",
+          "dist/helper.js"
+        ],
+        "unselected_files": 18
+      },
+      "statistics": {
+        "findings": 39,
+        "invalid_utf8_files": 0,
+        "modules": 0,
+        "nested_asar_containers": 0,
+        "parse_failures": 0,
+        "parsed_javascript_files": 4,
+        "relevant_files": 22,
+        "skipped_javascript_files": 0,
+        "text_bytes_read": 3889414,
+        "visited_ast_nodes": 71687
+      },
+      "coverage": null
+    },
+    {
+      "kind": "browser-runtime",
+      "operation": "capture_browser_scenario",
+      "evidenceId": "ev_b3d8bb4a2d7b940436e68e72dab68d9b0882c42eedf16ecda4e4eda3b1050c2a",
+      "localBundle": "research/local/public-home-full.rea.json",
+      "bundleSha256": "a2e9a0d3d12ddc17aa12de4c60bfc1de5e1ec62bcc6db2fc63dc7a1afeae377f",
+      "reproducer": "research/public-home.scenario.json",
+      "limitations": [
+        "Event sequence records provider receipt order; simultaneous browser causality is not inferred.",
+        "Network content is retained only when selected; Playwright response-body bytes are API results and are not guaranteed to match wire bytes.",
+        "Request bytes are limited to what Playwright exposes; not_exposed does not establish body absence or multipart file coverage.",
+        "Network content reads settle within 5 seconds each and the observer does not request bodies from unfinished responses.",
+        "Captured response-body bytes are the result of Playwright's Response.body() API. Playwright may satisfy that API with a credentialed follow-up load of the request URL when CDP has no body, so transaction and event links do not verify that retained bytes came from the original network transaction.",
+        "Playwright scenario events do not expose request initiator stacks; receipt order does not prove causality.",
+        "Storage values are hashed only after declared-secret redaction.",
+        "Some selected network content was unavailable; per-transaction content states retain the reason.",
+        "Some network requests had not completed when capture ended; later activity is unknown.",
+        "Browser host platform and architecture were not observed."
+      ],
+      "browser": {
+        "cleanup": "terminated-owned-process",
+        "mode": "launch",
+        "process_ownership": "provider-owned",
+        "product": "Chromium",
+        "version": "131.0.6778.33"
+      },
+      "coverage": {
+        "equality_eligible": false,
+        "missing_sections": [
+          "events"
+        ],
+        "status": "incomplete",
+        "truncated_sections": []
+      },
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "body-visible",
+          "status": "completed"
+        },
+        {
+          "id": "profile",
+          "status": "completed"
+        },
+        {
+          "id": "profile-body",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "kind": "browser-runtime",
+      "operation": "capture_browser_scenario",
+      "evidenceId": "ev_73c2c164299b772dcb0b4c83316834c4af0f2b490dea9d0b312b3deb5e4312a8",
+      "localBundle": "research/local/public-profile.rea.json",
+      "bundleSha256": "593de69d80e4e034c22168eff9f9860fdb0db377cfb06d30b4f624cf57689b91",
+      "reproducer": "research/public-profile.scenario.json",
+      "limitations": [
+        "Event sequence records provider receipt order; simultaneous browser causality is not inferred.",
+        "Network content is retained only when selected; Playwright response-body bytes are API results and are not guaranteed to match wire bytes.",
+        "Request bytes are limited to what Playwright exposes; not_exposed does not establish body absence or multipart file coverage.",
+        "Network content reads settle within 5 seconds each and the observer does not request bodies from unfinished responses.",
+        "Captured response-body bytes are the result of Playwright's Response.body() API. Playwright may satisfy that API with a credentialed follow-up load of the request URL when CDP has no body, so transaction and event links do not verify that retained bytes came from the original network transaction.",
+        "Playwright scenario events do not expose request initiator stacks; receipt order does not prove causality.",
+        "Storage values are hashed only after declared-secret redaction.",
+        "Some selected network content was unavailable; per-transaction content states retain the reason.",
+        "Some network requests had not completed when capture ended; later activity is unknown.",
+        "Browser host platform and architecture were not observed."
+      ],
+      "browser": {
+        "cleanup": "terminated-owned-process",
+        "mode": "launch",
+        "process_ownership": "provider-owned",
+        "product": "Chromium",
+        "version": "131.0.6778.33"
+      },
+      "coverage": {
+        "equality_eligible": false,
+        "missing_sections": [
+          "action",
+          "events"
+        ],
+        "status": "incomplete",
+        "truncated_sections": []
+      },
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "bookshelf-ready",
+          "status": "failed"
+        }
+      ]
+    },
+    {
+      "kind": "browser-runtime",
+      "operation": "capture_browser_scenario",
+      "evidenceId": "ev_29c702a293a11df54864dd7ab283c829f6e859a2db86dce138c07d7e4912094b",
+      "localBundle": "research/local/public-filters.rea.json",
+      "bundleSha256": "180f8d8c9c27ab13915e6b758e610dbbe0a52b23d0f4adaffffc7267d3885387",
+      "reproducer": "research/public-filters.scenario.json",
+      "limitations": [
+        "Event sequence records provider receipt order; simultaneous browser causality is not inferred.",
+        "Network content is retained only when selected; Playwright response-body bytes are API results and are not guaranteed to match wire bytes.",
+        "Request bytes are limited to what Playwright exposes; not_exposed does not establish body absence or multipart file coverage.",
+        "Network content reads settle within 5 seconds each and the observer does not request bodies from unfinished responses.",
+        "Captured response-body bytes are the result of Playwright's Response.body() API. Playwright may satisfy that API with a credentialed follow-up load of the request URL when CDP has no body, so transaction and event links do not verify that retained bytes came from the original network transaction.",
+        "Playwright scenario events do not expose request initiator stacks; receipt order does not prove causality.",
+        "Storage values are hashed only after declared-secret redaction.",
+        "Request steps sent their declared requests through the page's own fetch with its cookies and session, following no redirects; they are REA-initiated, not user-interface activity, and header values of at least 8 characters they read from page cookies or local storage are redacted like declared secrets from records made after they were read.",
+        "Some selected network content was unavailable; per-transaction content states retain the reason.",
+        "Browser host platform and architecture were not observed."
+      ],
+      "browser": {
+        "cleanup": "terminated-owned-process",
+        "mode": "launch",
+        "process_ownership": "provider-owned",
+        "product": "Chromium",
+        "version": "131.0.6778.33"
+      },
+      "coverage": {
+        "equality_eligible": false,
+        "missing_sections": [
+          "events"
+        ],
+        "status": "incomplete",
+        "truncated_sections": []
+      },
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "bookshelf-ready",
+          "status": "completed"
+        },
+        {
+          "id": "favorites",
+          "status": "completed"
+        },
+        {
+          "id": "favorite-response",
+          "status": "completed"
+        },
+        {
+          "id": "to-read",
+          "status": "completed"
+        },
+        {
+          "id": "read-later-response",
+          "status": "completed"
+        },
+        {
+          "id": "search",
+          "status": "completed"
+        },
+        {
+          "id": "search-settle",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "kind": "local-integration",
+      "operation": "capture_browser_scenario",
+      "evidenceId": "ev_35b2f2122dd7c00049095ec00b1e942d9d60a812d9ffdcab5c70b2bfce245f29",
+      "localBundle": "research/local/owned-workspace-verified.rea.json",
+      "bundleSha256": "ff465f5cc6fc12a89fcf3056a43d26b9fb5786c0847128928605e354e73e4e8f",
+      "reproducer": "research/owned-workspace.scenario.json",
+      "limitations": [
+        "Event sequence records provider receipt order; simultaneous browser causality is not inferred.",
+        "Network content is retained only when selected; Playwright response-body bytes are API results and are not guaranteed to match wire bytes.",
+        "Request bytes are limited to what Playwright exposes; not_exposed does not establish body absence or multipart file coverage.",
+        "Network content reads settle within 5 seconds each and the observer does not request bodies from unfinished responses.",
+        "Captured response-body bytes are the result of Playwright's Response.body() API. Playwright may satisfy that API with a credentialed follow-up load of the request URL when CDP has no body, so transaction and event links do not verify that retained bytes came from the original network transaction.",
+        "Playwright scenario events do not expose request initiator stacks; receipt order does not prove causality.",
+        "Storage values are hashed only after declared-secret redaction.",
+        "Request steps sent their declared requests through the page's own fetch with its cookies and session, following no redirects; they are REA-initiated, not user-interface activity, and header values of at least 8 characters they read from page cookies or local storage are redacted like declared secrets from records made after they were read.",
+        "Some selected network content was unavailable; per-transaction content states retain the reason.",
+        "Browser host platform and architecture were not observed."
+      ],
+      "browser": {
+        "cleanup": "terminated-owned-process",
+        "mode": "launch",
+        "process_ownership": "provider-owned",
+        "product": "Chromium",
+        "version": "131.0.6778.33"
+      },
+      "coverage": {
+        "equality_eligible": false,
+        "missing_sections": [
+          "events"
+        ],
+        "status": "incomplete",
+        "truncated_sections": []
+      },
+      "steps": [
+        {
+          "id": "scenario_start",
+          "status": "completed"
+        },
+        {
+          "id": "desk-ready",
+          "status": "completed"
+        },
+        {
+          "id": "open-bookshelf",
+          "status": "completed"
+        },
+        {
+          "id": "saved-page",
+          "status": "completed"
+        },
+        {
+          "id": "favorites",
+          "status": "completed"
+        },
+        {
+          "id": "favorites-loaded",
+          "status": "completed"
+        },
+        {
+          "id": "notes",
+          "status": "completed"
+        },
+        {
+          "id": "note-visible",
+          "status": "completed"
+        },
+        {
+          "id": "search",
+          "status": "completed"
+        },
+        {
+          "id": "search-submit",
+          "status": "completed"
+        },
+        {
+          "id": "search-result",
+          "status": "completed"
+        }
+      ]
+    }
+  ],
+  "note": "Local raw evidence is gitignored. Static client facts, controlled browser observations, ordinary HTTP probes, and architecture decisions have distinct authority. No entry establishes server implementation or complete application parity."
+}
