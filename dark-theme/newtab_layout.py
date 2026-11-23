@@ -10,10 +10,12 @@ ROOT_REPLACEMENT = (
 HALF_WIDTH = "calc(min(90vw, 750px)/2)"
 RESPONSIVE_HALF_WIDTH = "calc(50% - 1px)"
 RECENT_ROW = "m?o.a.createElement(Vi.b,null,o.a.createElement(Vi.a"
-RESPONSIVE_RECENT_ROW = 'm?o.a.createElement(Vi.b,{style:{width:"100%"}},o.a.createElement(Vi.a'
+RESPONSIVE_RECENT_ROW = 'm?o.a.createElement(Vi.b,{className:"curius-native-feed",style:{width:"100%"}},o.a.createElement(Vi.a'
 RECENT_COMPONENT_START = 'o.a.createElement(Pa,{userId:a,width:"100%"'
 RECENT_COMPONENT_END = 'setLoading:w},!C&&o.a.createElement("div",null))'
 RECENT_SLOT = 'o.a.createElement("div",{className:"curius-recents-slot"})'
+THEME_ANCHOR = 'o.a.createElement(qr,u()({user:t,isExtension:!0},n)),(Gr.isChrome'
+THEME_REPLACEMENT = 'o.a.createElement(qr,u()({user:t,isExtension:!0},n)),o.a.createElement("span",{className:"curius-theme-slot"}),(Gr.isChrome'
 
 
 def patch_newtab(source: str) -> str:
@@ -25,6 +27,7 @@ def patch_newtab(source: str) -> str:
         (RECENT_ANCHOR, recent),
         (ROOT_ANCHOR, ROOT_REPLACEMENT),
         (RECENT_ROW, RESPONSIVE_RECENT_ROW),
+        (THEME_ANCHOR, THEME_REPLACEMENT),
     ]
     for original, replacement in patches:
         if source.count(replacement) == 1 and original not in source:

@@ -1,58 +1,14 @@
 /** Exercise native-extension rendering and workspace interactions with isolated fixture data. */
 
-import { test, before, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { resolve, extname, sep } from "node:path";
-import { installFixture, LINKS } from "./browser-fixture.mjs";
+import { LINKS } from "./browser-fixture.mjs";
+import { createBrowserHarness } from "./browser-harness.mjs";
 
-const { chromium } = await import(process.env.CURIUS_PLAYWRIGHT_MODULE || "playwright");
-const ROOT = fileURLToPath(new URL("../fork/", import.meta.url));
-const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
-let server;
-let browser;
-let baseUrl;
+const harness = createBrowserHarness();
+const openPage = (options = {}, beforeNavigate) => harness.openPage({ openShelf: true, ...options }, beforeNavigate);
 
-before(async () => {
-  server = createServer(async (request, response) => {
-    const filename = resolve(ROOT, `.${new URL(request.url, "http://localhost").pathname}`);
-    if (!filename.startsWith(ROOT + (ROOT.endsWith(sep) ? "" : sep))) {
-      response.writeHead(403).end();
-      return;
-    }
-    try {
-      const content = await readFile(filename);
-      response.writeHead(200, { "Content-Type": MIME[extname(filename)] || "application/octet-stream" }).end(content);
-    } catch {
-      response.writeHead(404).end();
-    }
-  });
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  baseUrl = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch({ headless: true });
-});
-
-after(async () => {
-  await browser?.close();
-  await new Promise((resolve) => server?.close(resolve));
-});
-
-async function openPage(options = {}, beforeNavigate = async () => {}) {
-  const page = await browser.newPage({ viewport: { width: 1512, height: 982 } });
-  page.setDefaultTimeout(5_000);
-  await installFixture(page, options);
-  await beforeNavigate(page);
-  await page.goto(`${baseUrl}/newtab.html`);
-  await page.locator("#todo-title").waitFor();
-  return page;
-}
-
-test("native center shows ten chronological recent saves, including multiple saves per person", async () => {
+test("Recents shows five chronological rows with further saves buffered for scrolling", async () => {
   const page = await openPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -61,7 +17,16 @@ test("native center shows ten chronological recent saves, including multiple sav
   await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 10);
   assert.equal(await page.locator(".recent-person").getByText("Reader 1", { exact: true }).count(), 2);
   assert.equal(await page.locator(".recent-save").getByText("Unrelated public save", { exact: true }).count(), 0);
-  assert.equal(await page.getByRole("button", { name: "More recents", exact: true }).isVisible(), true);
+  await page.waitForFunction(() => document.querySelector(".workspace-recents").style.getPropertyValue("--recents-five-height") !== "");
+  const visibleRows = await page.locator(".recents-list").evaluate((list) => {
+    const viewport = list.getBoundingClientRect();
+    return [...list.querySelectorAll(".recent-save")].filter((row) => {
+      const box = row.getBoundingClientRect();
+      return box.top >= viewport.top - 1 && box.bottom <= viewport.bottom + 1;
+    }).length;
+  });
+  assert.equal(visibleRows, 5);
+  assert.equal(await page.locator(".recents-more").isVisible(), false);
   assert.equal(await page.getByRole("tab").count(), 4);
   assert.equal(await page.locator(".shelf-item").count(), 12);
   const left = await page.locator(".workspace-todos").boundingBox();
@@ -83,14 +48,52 @@ test("native center shows ten chronological recent saves, including multiple sav
   await page.close();
 });
 
-test("More recents reveals older saves without a today-only filter", async () => {
+test("scrolling reveals older saves without a date cutoff or a More button", async () => {
   const page = await openPage();
-  await page.getByRole("button", { name: "More recents", exact: true }).waitFor();
-  await page.getByRole("button", { name: "More recents", exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 10);
+  const region = page.getByRole("region", { name: "Scrollable recent links", exact: true });
+  await region.press("End");
+  await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 14);
   assert.equal(await page.locator(".recent-save").count(), 14);
   assert.equal(await page.locator(".recent-person").getByText("Reader 1", { exact: true }).count(), 3);
   await page.locator(".recents-list").getByText("An older save from yesterday", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "More recents", exact: true }).isVisible(), false);
+  assert.equal(await page.locator(".recents-more").isVisible(), false);
+  await page.close();
+});
+
+test("desktop Recents scrolls independently without increasing page height", async () => {
+  const page = await openPage();
+  await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 10);
+  const region = page.getByRole("region", { name: "Scrollable recent links", exact: true });
+  const SCROLL_ROUNDING_PX = 1;
+  for (const [width, height] of [[1512, 982], [1280, 720], [1024, 600]]) {
+    await page.setViewportSize({ width, height });
+    const layout = await page.evaluate(() => {
+      const list = document.querySelector(".recents-list");
+      return { pageHeight: document.documentElement.scrollHeight, viewportHeight: innerHeight,
+        listHeight: list.clientHeight, listContent: list.scrollHeight };
+    });
+    assert.ok(layout.pageHeight <= layout.viewportHeight + SCROLL_ROUNDING_PX, `page scrolls at ${width}×${height}`);
+    assert.ok(layout.listHeight > 0 && layout.listContent > layout.listHeight, "Recents has its own scrollable area");
+    await region.focus();
+    await region.press("End");
+    await page.waitForFunction(() => document.querySelector(".recents-list").scrollTop > 0);
+    assert.equal(await page.evaluate(() => window.scrollY), 0);
+    const readLater = await page.getByRole("link", { name: "Read later", exact: true }).boundingBox();
+    assert.ok(readLater.y >= 0 && readLater.y + readLater.height <= height, "Read later stays in the viewport");
+    const highlightsFit = await page.evaluate(() => {
+      const feed = document.querySelector(".curius-native-feed").getBoundingClientRect();
+      const highlights = [...document.querySelectorAll(".curius-native-feed [data-highlight]")];
+      return highlights.length === 2 && highlights.every((node) => node.getBoundingClientRect().bottom <= feed.bottom);
+    });
+    assert.equal(highlightsFit, true, "Both native highlights remain inside the feed area");
+  }
+  const before = await page.evaluate(() => document.documentElement.scrollHeight);
+  await region.press("End");
+  await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 14);
+  assert.equal(await page.locator(".recent-save").count(), 14);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollHeight), before);
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
   await page.close();
 });
 
@@ -221,9 +224,9 @@ test("layout remains expanded without horizontal overflow at laptop and mobile w
   await page.close();
 });
 
-test("signed-out users see a bookshelf login state", async () => {
+test("signed-out users keep the bookshelf hidden", async () => {
   const page = await openPage({ signedIn: false });
-  await page.getByText("Sign in to Curius to see your saved pages here.", { exact: true }).waitFor();
+  assert.equal(await page.locator(".workspace-bookshelf").isVisible(), false);
   assert.equal(await page.locator(".shelf-item").count(), 0);
   await page.close();
 });

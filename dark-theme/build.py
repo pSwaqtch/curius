@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 from newtab_layout import patch_newtab
+from theme_tokens import tokenize_css, tokenize_newtab
 
 HERE = Path(__file__).parent
 PAGES = ["newtab", "extension", "options"]
@@ -29,7 +30,8 @@ WORKSPACE = HERE / "workspace"
 WORKSPACE_FILES = (
     "main.mjs", "dom.mjs", "model.mjs", "shelf-api.mjs", "todos.mjs",
     "bookshelf.mjs", "bookmark-row.mjs", "api-reader.mjs", "recents-api.mjs",
-    "recents.mjs", "workspace.css",
+    "recents.mjs", "bookshelf-toggle.mjs", "theme-store.mjs", "theme-toggle.mjs",
+    "workspace.css", "theme.css",
 )
 
 EXT_ID = "fbpnbdifockifjiimogdjndhpmmfgjkl"
@@ -103,7 +105,10 @@ def inject(revert: bool) -> bool:
         destination = HERE / "fork" / "workspace"
         destination.mkdir(parents=True, exist_ok=True)
         for name in WORKSPACE_FILES:
-            shutil.copyfile(WORKSPACE / name, destination / name)
+            if name == "workspace.css":
+                (destination / name).write_text(tokenize_css((WORKSPACE / name).read_text(encoding="utf-8")), encoding="utf-8")
+            else:
+                shutil.copyfile(WORKSPACE / name, destination / name)
 
     for page in PAGES:
         target = HERE / "fork" / f"{page}.html"
@@ -128,8 +133,10 @@ def inject(revert: bool) -> bool:
             print(f"error: no </head> in {page}.html", file=sys.stderr)
             return False
 
-        block = f"{BEGIN}\n<style>\n{css}\n</style>\n{END}\n"
+        page_css = tokenize_css(css) if page == "newtab" else css
+        block = f"{BEGIN}\n<style>\n{page_css}\n</style>\n{END}\n"
         if page == "newtab":
+            block += '<link rel="stylesheet" href="workspace/theme.css">\n'
             block += '<link rel="stylesheet" href="workspace/workspace.css">\n'
             block += '<script type="module" src="workspace/main.mjs"></script>\n'
         target.write_text(html.replace("</head>", block + "</head>", 1),
@@ -151,7 +158,7 @@ def main() -> int:
             return result.returncode
         bundle = HERE / "fork" / "dist" / "newtab.js"
         try:
-            updated = patch_newtab(bundle.read_text(encoding="utf-8"))
+            updated = tokenize_newtab(patch_newtab(bundle.read_text(encoding="utf-8")))
         except (OSError, ValueError) as error:
             print(f"error: {error}", file=sys.stderr)
             return 1

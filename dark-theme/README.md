@@ -4,16 +4,40 @@ Dark theme for the Curius Chrome extension (an unpacked fork) and for
 curius.app (a Stylus userstyle).
 
 The extension new-tab page keeps the original Curius interface in the center,
-shows up to 10 recent links, and adds a todo panel on the left and an always-open
+shows five recent-link rows at a time, and adds a todo panel on the left and an on-demand
 bookshelf on the right. The bookshelf segments are Pages, Notes, Favorites, and
-To Read. On narrow screens the expanded panels stack below the center.
+To Read. The bookshelf starts hidden. Double-click the top-right My bookshelf
+link to show it here; a single click keeps its native destination, with a 500 ms
+grace period to recognize a double-click. Modified clicks and keyboard Enter
+retain native behavior. Alt+Enter opens the panel from the keyboard; Escape or
+the close button hides it again. The panel fetches bookmarks when first opened
+and retains its state for the life of the tab.
+
+The center stays in the viewport's middle, with equal-width todo and bookshelf
+columns. The right column remains reserved while its panel is hidden, so opening
+or closing it does not move or resize the center. On narrow screens the visible
+panels stack below the center.
+On desktop the layout fits the viewport: Recents scrolls independently, keeping
+the surrounding search, highlights, and read-later controls in place. Further
+saves appear as you scroll, without a More button or an increase in page height.
+The list also supports keyboard scrolling when focused.
+
+The sun/moon button beside the notification bell toggles the entire new-tab page
+between light and dark. It updates colors in place and preserves todo, search,
+and panel state. The selected theme is saved in Chrome local extension storage
+under `curiusTheme`, restored in new tabs, and synchronized with other open tabs.
+The default is dark. Storage failures keep the selected theme usable for the
+current tab and show an error. The popup and settings pages retain their existing
+dark theme.
 
 The bookshelf follows the user-page layout: compact sans-serif rows, inline
 domains, saved dates, topic tags, highlight counts, search above the tabs, and
 small selected-tab pills. Search uses Curius's paginated bookmark endpoint.
 
-Recents initially shows 10 saves, ordered by saved date, with More recents to
-reveal additional available saves. It has no today-only filter and can show
+Recents shows five saves in its viewport, ordered by saved date, with a small
+render buffer and further saves appended in groups of five as you scroll. Row
+height changes are measured so long titles and responsive widths retain the
+five-row cap. It has no today-only filter and can show
 multiple saves by the same person. Curius's original `followingLinks` endpoint
 returns only one latest save per followed person. The workspace combines those
 results with the history returned by `groupLinks`, retaining only people in the
@@ -44,6 +68,7 @@ Install instructions are in the [root README](../README.md).
     *.js.orig / *.html.orig    pristine sources
     workspace/                 typed panels, recent feed, and responsive styles
     newtab_layout.py           guarded patches to the native new-tab bundle
+    theme_tokens.py            presentation colors converted to CSS palette tokens
     tests/                     isolated browser fixture and behavior checks
 
 Build with `python3 build.py` or `./apply.sh` on macOS/Linux. Both entry points
@@ -169,13 +194,13 @@ loading a rebuilt extension.
 From `dark-theme/`:
 
 ```sh
-python3 -m unittest test_newtab_layout.py
-node --test workspace/model.test.mjs workspace/shelf-api.test.mjs workspace/recents-api.test.mjs
+python3 -m unittest test_newtab_layout.py test_theme_tokens.py
+node --test workspace/*.test.mjs
 ```
 
 Browser tests load the actual generated extension UI with isolated Chrome APIs
-and fixture API responses. They exercise ten chronological recent saves,
-multiple saves per person, older dates, More recents, both panels, todos,
+and fixture API responses. They exercise the five-row Recents viewport,
+multiple saves per person, older dates, progressive scrolling, both panels, todos,
 profile-style metadata, bookshelf search and segments, keyboard navigation, pagination, retries, login state,
 and overflow at desktop, laptop, tablet, and phone widths. They do not access a
 real account or verify live authentication.
@@ -188,7 +213,7 @@ npm install --prefix /tmp/curius-ui-verification --no-audit --no-fund playwright
 node /tmp/curius-ui-verification/node_modules/playwright/cli.js install chromium
 python3 build.py --no-check
 node /tmp/curius-ui-verification/node_modules/typescript/bin/tsc -p workspace/tsconfig.json
-CURIUS_PLAYWRIGHT_MODULE=/tmp/curius-ui-verification/node_modules/playwright/index.mjs node --test tests/workspace.browser.test.mjs
+CURIUS_PLAYWRIGHT_MODULE=/tmp/curius-ui-verification/node_modules/playwright/index.mjs node --test tests/*.browser.test.mjs
 ```
 
 Set `CURIUS_SCREENSHOT_PATH` and `CURIUS_MOBILE_SCREENSHOT_PATH` to save fixture
@@ -196,6 +221,10 @@ desktop and mobile screenshots. The public saved-links response fields were
 also checked against a live profile; live account authentication remains
 unverified. See
 [the workspace architecture decision](workspace/ADR.md) for the bundle boundary.
+`CURIUS_LIGHT_SCREENSHOT_PATH` saves the light-mode preview, and
+`CURIUS_HIDDEN_SCREENSHOT_PATH` saves the default hidden-bookshelf view. The
+[bookshelf gesture decision](workspace/ADR-bookshelf-toggle.md) and
+[theme decision](workspace/ADR-theme.md) describe those interaction boundaries.
 
 ## Caution
 

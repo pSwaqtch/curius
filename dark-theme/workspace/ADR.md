@@ -2,8 +2,8 @@
 
 ## Context
 
-The requested interface preserves Curius while adding a left todo list, ten
-recent links, and a pinned right bookshelf. This repository has the distributed
+The requested interface preserves Curius while adding a left todo list, recent
+links, and an on-demand right bookshelf. This repository has the distributed
 extension bundle and pristine copies, rather than Curius's original React source.
 Rebuilding the whole application would duplicate existing behavior and auth.
 
@@ -35,8 +35,11 @@ without checking it. A failed history read surfaces a notice while preserving
 the latest saves. A failed scope read fails the feed, rather than displaying
 unrelated public content.
 
-Show ten saves initially and reveal the remaining fetched saves in increments
-of ten. There is no date cutoff. History is limited to what these endpoints
+Show five rows in the viewport, buffer the next rows, and append further fetched
+saves in increments of five as the user scrolls. Observe the first five rows to
+keep the height correct when titles wrap or the viewport changes. Appending
+preserves existing DOM nodes and keyboard focus. There is no date cutoff.
+History is limited to what these endpoints
 return; avoid a request for every followed person's full bookshelf.
 
 Keep todo state in the panel's closure. Tasks are UI-only and reset on reload;
@@ -51,7 +54,8 @@ checked through strict TypeScript/JSDoc contracts, with separate API/model,
 build, and browser behavior tests.
 
 Upstream bundle changes require re-deriving a small set of anchors. Desktop
-panels stay visible beside the center; narrow screens stack them expanded.
+panels occupy equal-width columns beside the fixed center; the bookshelf is
+hidden until requested. Narrow screens stack the visible panels.
 Browser fixtures establish UI behavior but do not establish live login or API
 availability. Stock JavaScript and HTML can be restored through `--revert`.
 

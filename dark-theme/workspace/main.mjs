@@ -6,6 +6,9 @@ import { createBookshelf } from "./bookshelf.mjs";
 import { createShelfClient } from "./shelf-api.mjs";
 import { createRecentsClient } from "./recents-api.mjs";
 import { createRecents } from "./recents.mjs";
+import { createBookshelfToggle } from "./bookshelf-toggle.mjs";
+import { createThemeStore } from "./theme-store.mjs";
+import { createThemeToggle } from "./theme-toggle.mjs";
 
 /** @returns {Promise<string | null>} */
 function getToken() {
@@ -26,13 +29,19 @@ function mount() {
   const dependencies = { fetcher: window.fetch.bind(window), getToken };
   const shelf = createBookshelf(createShelfClient(dependencies));
   const recents = createRecents(createRecentsClient(dependencies));
+  const bookshelfToggle = createBookshelfToggle({ root: layout, shelf });
+  const theme = createThemeToggle({ root: layout, store: createThemeStore({
+    area: chrome.storage.local, changes: chrome.storage.onChanged, lastError: () => chrome.runtime.lastError,
+  }) });
   app.before(layout);
   layout.append(createTodos(), app, shelf.panel);
   function syncUser() {
     const marker = appRoot.querySelector("[data-curius-user-id]");
     const id = Number(marker?.getAttribute("data-curius-user-id"));
     const userId = Number.isSafeInteger(id) && id > 0 ? id : null;
-    shelf.setUser(userId, marker?.getAttribute("data-curius-user-link") ?? "");
+    bookshelfToggle.setUser(userId, marker?.getAttribute("data-curius-user-link") ?? "");
+    bookshelfToggle.syncLink();
+    theme.syncNav();
     const slot = appRoot.querySelector(".curius-recents-slot");
     if (slot && slot.firstElementChild !== recents.panel) slot.replaceChildren(recents.panel);
     recents.setUser(slot ? userId : null);

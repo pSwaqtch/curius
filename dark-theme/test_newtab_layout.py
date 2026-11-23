@@ -8,7 +8,7 @@ from unittest.mock import patch
 import build
 from newtab_layout import (
     RECENT_ANCHOR, ROOT_ANCHOR, RECENT_COMPONENT_START, RECENT_COMPONENT_END,
-    RECENT_SLOT, patch_newtab,
+    RECENT_SLOT, THEME_ANCHOR, patch_newtab,
 )
 
 
@@ -21,8 +21,9 @@ class NewtabLayoutTests(unittest.TestCase):
         self.assertIn("P=c||T?w:v()(w).call(w,0,10)", result)
         self.assertIn('"data-curius-user-id":a', result)
         self.assertNotIn("calc(min(90vw, 750px)/2)", result)
-        self.assertIn('m?o.a.createElement(Vi.b,{style:{width:"100%"}}', result)
+        self.assertIn('className:"curius-native-feed"', result)
         self.assertIn(RECENT_SLOT, result)
+        self.assertIn('className:"curius-theme-slot"', result)
         self.assertNotIn(RECENT_COMPONENT_START, result)
 
     def test_repeating_patch_is_idempotent(self) -> None:
@@ -30,7 +31,7 @@ class NewtabLayoutTests(unittest.TestCase):
         self.assertEqual(patch_newtab(result), result)
 
     def test_missing_or_duplicate_upstream_anchor_rejects_build(self) -> None:
-        for anchor in (RECENT_ANCHOR, ROOT_ANCHOR, RECENT_COMPONENT_START, RECENT_COMPONENT_END):
+        for anchor in (RECENT_ANCHOR, ROOT_ANCHOR, RECENT_COMPONENT_START, RECENT_COMPONENT_END, THEME_ANCHOR):
             for source in (self.source.replace(anchor, "changed"), self.source + anchor):
                 with self.subTest(anchor=anchor, duplicated=source.endswith(anchor)):
                     with self.assertRaisesRegex(ValueError, "bundle changed"):

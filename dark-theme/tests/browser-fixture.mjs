@@ -39,11 +39,13 @@ export const NETWORK_GROUPS = [
     links: [{ ...LINKS[0], id: 500, title: "Unrelated public save" }] },
 ];
 
-/** @param {import('playwright').Page} page @param {{signedIn?: boolean}} [options] */
-export async function installFixture(page, { signedIn = true } = {}) {
-  await page.addInitScript(({ user, links, signedIn }) => {
+/** @param {import('playwright').Page} page @param {{signedIn?: boolean, theme?: 'light' | 'dark'}} [options] */
+export async function installFixture(page, { signedIn = true, theme = "dark" } = {}) {
+  await page.addInitScript(({ user, links, signedIn, theme }) => {
+    const storageListeners = [];
     const local = {
       user: signedIn ? user : null, jwt: signedIn ? "fixture-session" : null,
+      curiusTheme: sessionStorage.getItem("fixture-curius-theme") || theme,
       bookmarks: JSON.stringify(links),
       followingLinks: JSON.stringify(links.map((link, index) => ({
         user: { ...user, id: 100 + index, firstName: `Reader ${index + 1}`, userLink: `reader-${index + 1}` }, link,
@@ -57,11 +59,20 @@ export async function installFixture(page, { signedIn = true } = {}) {
         if (callback) queueMicrotask(() => callback(value));
         return Promise.resolve(value);
       },
-      set: (value, callback) => { Object.assign(data, value); callback?.(); return Promise.resolve(); },
+      set: (value, callback) => {
+        Object.assign(data, value);
+        if ("curiusTheme" in value) {
+          sessionStorage.setItem("fixture-curius-theme", value.curiusTheme);
+          for (const listener of storageListeners) listener({ curiusTheme: { newValue: value.curiusTheme } }, "local");
+        }
+        callback?.();
+        return Promise.resolve();
+      },
       remove: (_, callback) => { callback?.(); return Promise.resolve(); },
     });
     window.chrome = {
-      storage: { local: area(local), sync: area({ hasseennewtab: true }), onChanged: { addListener() {}, removeListener() {} } },
+      storage: { local: area(local), sync: area({ hasseennewtab: true }),
+        onChanged: { addListener(listener) { storageListeners.push(listener); }, removeListener() {} } },
       runtime: {
         id: "curius-test", lastError: null,
         sendMessage: (_, callback) => { callback?.(user); return Promise.resolve(user); },
@@ -71,7 +82,7 @@ export async function installFixture(page, { signedIn = true } = {}) {
       tabs: { update() {}, create() {}, query: (_, callback) => callback?.([]) },
       cookies: { get: (_, callback) => callback(signedIn ? { value: "fixture-session" } : null) },
     };
-  }, { user: USER, links: LINKS, signedIn });
+  }, { user: USER, links: LINKS, signedIn, theme });
 
   await page.route("https://curius.app/**", async (route) => {
     const url = new URL(route.request().url());

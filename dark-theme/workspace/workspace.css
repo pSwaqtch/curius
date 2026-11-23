@@ -1,12 +1,12 @@
-/* Extend the native Curius theme with two persistent, responsive side panels. */
+/* Keep the native center fixed between equal-width todo and optional bookshelf panels. */
 #curius-workspace {
-  --workspace-ink: #e4e4e7;
-  --workspace-muted: #a4a4ad;
-  --workspace-rule: #333337;
-  --workspace-accent: #e6cf00;
+  --workspace-ink: var(--c-text);
+  --workspace-muted: var(--c-muted);
+  --workspace-rule: var(--c-border);
+  --workspace-accent: var(--c-accent);
   --workspace-side-top: 104px;
   display: grid;
-  grid-template-columns: minmax(175px, 220px) minmax(0, 750px) minmax(300px, 360px);
+  grid-template-columns: minmax(175px, 1fr) minmax(0, 2.3fr) minmax(175px, 1fr);
   gap: 32px;
   align-items: start;
   max-width: 1600px;
@@ -60,6 +60,10 @@
 .todo-status { color: var(--workspace-muted); font-size: 12px; margin: 8px 0; }
 .todo-status:empty { display: none; }
 .workspace-bookshelf { border-left: 1px solid var(--workspace-rule); padding-left: 24px; }
+.workspace-todos { border-right: 1px solid var(--workspace-rule); padding-right: 24px; }
+.shelf-heading-actions { display: flex; align-items: center; gap: 12px; }
+.shelf-close { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--workspace-muted); font-size: 22px !important; }
+.shelf-close:hover { color: var(--workspace-ink); background: #25262b; }
 .shelf-profile { color: var(--workspace-muted); font-size: 18px; text-decoration: none; }
 .shelf-profile:hover { color: var(--workspace-accent); }
 .shelf-search { width: 100%; min-width: 0; margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--workspace-rule); border-radius: 5px; background: #25262b; color: var(--workspace-ink); font-size: 12px !important; }
@@ -88,19 +92,44 @@
 .shelf-more { width: 100%; margin-top: 12px; padding: 9px; border: 1px solid var(--workspace-rule); border-radius: 4px; color: var(--workspace-muted); background: transparent; }
 .shelf-more:hover { color: var(--workspace-ink); border-color: #606067; }
 .curius-recents-slot, .workspace-recents { width: 100%; min-width: 0; }
-.recents-hint, .recents-status { margin: 7px 0; color: var(--workspace-muted); font-size: 11px; }
+.workspace-recents { display: flex; flex-direction: column; min-height: 0; }
+.recents-list { min-height: 0; max-height: min(55dvh, var(--recents-five-height, 55dvh)); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; scrollbar-color: #414146 transparent; }
+.recents-status { margin: 7px 0; color: var(--workspace-muted); font-size: 11px; }
+.recents-status, .recents-more { flex-shrink: 0; }
 .recents-status:empty { display: none; }
 .recent-save { padding: 10px 0; border-bottom: 1px solid #2c2d31; font-family: "Source Sans Pro", sans-serif; }
 .recent-save-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 3px; font-size: 12px; }
 .recent-person { min-width: 0; color: #b4b4bc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .recent-time { flex-shrink: 0; color: var(--workspace-muted); font-size: 11px; }
 .recent-title { display: block; color: var(--workspace-ink); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
-.recent-domain { display: block; margin-top: 2px; color: var(--workspace-muted); font-size: 10px; overflow-wrap: anywhere; }
 .recent-title:hover, .recent-person:hover { color: var(--workspace-accent); text-decoration: underline; }
-.recents-more { margin-top: 8px; padding: 4px 0; border: 0; background: transparent; color: #93b8ef; font-size: 12px !important; }
+.recents-more { align-self: flex-start; margin-top: 8px; padding: 4px 0; border: 0; background: transparent; color: #93b8ef; font-size: 12px !important; }
+@media (min-width: 901px) {
+  #curius-workspace {
+    --workspace-center-offset: clamp(0px, 4vh, 42px);
+    height: 100dvh;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #curius-workspace #app,
+  #curius-workspace #app > div,
+  #curius-workspace #app > div > div { height: 100%; min-height: 0; }
+  #curius-workspace .curius-native-center {
+    height: calc(100% - var(--workspace-center-offset));
+    min-height: 0;
+    margin-top: var(--workspace-center-offset);
+  }
+  .curius-native-center > :not(.curius-native-feed) { flex-shrink: 0; }
+  .curius-native-feed { flex: 1; min-height: 0; overflow: hidden; }
+  .curius-native-feed > div,
+  .curius-native-feed > div > div:has(> .curius-recents-slot),
+  .curius-recents-slot,
+  .workspace-recents { height: 100%; min-height: 0; }
+  .recents-list { flex: 0 1 var(--recents-five-height, 100%); max-height: var(--recents-five-height, 100%); }
+}
 @media (max-width: 1180px) {
-  #curius-workspace { grid-template-columns: 175px minmax(0, 1fr) 300px; gap: 20px; padding-inline: 20px; }
+  #curius-workspace { gap: 20px; padding-inline: 20px; }
   .workspace-bookshelf { padding-left: 18px; }
+  .workspace-todos { padding-right: 18px; }
 }
 @media (max-width: 900px) {
   #curius-workspace { display: flex; flex-direction: column; padding: 80px 24px 32px; gap: 32px; }
@@ -108,7 +137,8 @@
   #curius-workspace .curius-native-center { margin-top: 10px; }
   .workspace-panel { position: static; width: 100%; max-height: none; overflow: visible; }
   .workspace-bookshelf { order: 1; border-left: 0; border-top: 1px solid var(--workspace-rule); padding: 24px 0 0; }
-  .workspace-todos { order: 2; border-top: 1px solid var(--workspace-rule); padding-top: 24px; }
+  .workspace-todos { order: 2; border-top: 1px solid var(--workspace-rule); border-right: 0; padding: 24px 0 0; }
   .shelf-tabs button { min-height: 40px; }
   .todo-form button, .todo-remove { min-width: 40px; min-height: 40px; }
+  .shelf-close { width: 40px; height: 40px; }
 }
