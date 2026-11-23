@@ -5,6 +5,7 @@ Work around [Curius](https://curius.app) — a bookmarking / reading tool.
     api-reference.md   the Curius HTTP API, reverse-engineered
     explorer/          React + d3 client for browsing that API
     dark-theme/        dark theme for the Chrome extension and the website
+                       new-tab workspace: todos, 10 recent links, pinned bookshelf
 
 ## Setup
 

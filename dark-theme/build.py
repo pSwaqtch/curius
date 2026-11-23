@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """
-Build the themed extension: rewrite bundle colors, then inject the CSS layer.
+Build the themed extension with the native center and persistent workspace panels.
 
-Cross-platform equivalent of `python3 recolor.py && ./apply.sh`, for machines
-without bash. Run this after cloning, then load ./fork as an unpacked
-extension.
+Run after cloning, then load ./fork as an unpacked extension. apply.sh delegates
+to this same entry point so every rebuild includes the layout and panel assets.
 
     python3 build.py             build
     python3 build.py --revert    restore the stock light theme
@@ -13,16 +12,24 @@ extension.
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+from newtab_layout import patch_newtab
+
 HERE = Path(__file__).parent
 PAGES = ["newtab", "extension", "options"]
 BEGIN = "<!-- BEGIN curius-dark -->"
 END = "<!-- END curius-dark -->"
+WORKSPACE = HERE / "workspace"
+WORKSPACE_FILES = (
+    "main.mjs", "dom.mjs", "model.mjs", "shelf-api.mjs", "todos.mjs",
+    "bookshelf.mjs", "workspace.css",
+)
 
 EXT_ID = "fbpnbdifockifjiimogdjndhpmmfgjkl"
 UPDATE_URL = (
@@ -86,6 +93,17 @@ def inject(revert: bool) -> bool:
         return False
     css = "" if revert else css_path.read_text(encoding="utf-8")
 
+    if not revert:
+        for name in WORKSPACE_FILES:
+            source = WORKSPACE / name
+            if not source.is_file():
+                print(f"error: workspace asset missing: {source}", file=sys.stderr)
+                return False
+        destination = HERE / "fork" / "workspace"
+        destination.mkdir(parents=True, exist_ok=True)
+        for name in WORKSPACE_FILES:
+            shutil.copyfile(WORKSPACE / name, destination / name)
+
     for page in PAGES:
         target = HERE / "fork" / f"{page}.html"
         pristine = HERE / f"{page}.html.orig"
@@ -110,6 +128,9 @@ def inject(revert: bool) -> bool:
             return False
 
         block = f"{BEGIN}\n<style>\n{css}\n</style>\n{END}\n"
+        if page == "newtab":
+            block += '<link rel="stylesheet" href="workspace/workspace.css">\n'
+            block += '<script type="module" src="workspace/main.mjs"></script>\n'
         target.write_text(html.replace("</head>", block + "</head>", 1),
                           encoding="utf-8")
         print(f"  injected {page}.html")
@@ -127,7 +148,23 @@ def main() -> int:
         result = subprocess.run([sys.executable, str(recolor)])
         if result.returncode != 0:
             return result.returncode
+        bundle = HERE / "fork" / "dist" / "newtab.js"
+        try:
+            updated = patch_newtab(bundle.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+        bundle.write_text(updated, encoding="utf-8")
         print()
+    else:
+        for page in PAGES:
+            source = HERE / f"{page}.js.orig"
+            destination = HERE / "fork" / "dist" / f"{page}.js"
+            if not source.is_file():
+                print(f"error: {source} not found", file=sys.stderr)
+                return 1
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
 
     if not inject(revert):
         return 1

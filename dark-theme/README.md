@@ -3,6 +3,21 @@
 Dark theme for the Curius Chrome extension (an unpacked fork) and for
 curius.app (a Stylus userstyle).
 
+The extension new-tab page keeps the original Curius interface in the center,
+shows up to 10 recent links, and adds a todo panel on the left and an always-open
+bookshelf on the right. The bookshelf segments are Pages, Notes, Favorites, and
+To Read. On narrow screens the expanded panels stack below the center.
+
+Todos support adding, completing, reopening, and deleting tasks. They are UI-only:
+tasks live in the current tab and reset when it is reloaded. No tasks are stored
+or sent to a server.
+
+The bookshelf uses the existing Curius session for read-only, paginated requests.
+Notes shows the signed-in user's comments and highlights from the pages loaded;
+use Load more to check older saved pages. Loading, empty, signed-out, and retry
+states are included. This workspace modifies the extension new-tab page, not the
+hosted curius.app website.
+
 Install instructions are in the [root README](../README.md).
 
 ## Layout
@@ -14,10 +29,18 @@ Install instructions are in the [root README](../README.md).
     dark.css                   CSS layer for stable class names
     curius-site-dark.user.css  the website userstyle
     *.js.orig / *.html.orig    pristine sources
+    workspace/                 typed panel modules and responsive styles
+    newtab_layout.py           guarded patches to the native new-tab bundle
+    tests/                     isolated browser fixture and behavior checks
 
-Build with `python3 build.py`, or `python3 recolor.py && ./apply.sh` on
-macOS/Linux. Generated files (`fork/dist/*.js`, `fork/*.html`) are
-gitignored, so a fresh clone must build before loading.
+Build with `python3 build.py` or `./apply.sh` on macOS/Linux. Both entry points
+apply the theme, native layout patches, and panel assets. Generated files
+(`fork/dist/*.js`, `fork/*.html`, `fork/workspace/`) are gitignored, so a fresh
+clone must build before loading. Reload the extension at `chrome://extensions`,
+then open a new tab. Use `python3 build.py --no-check` for an offline build.
+
+`python3 build.py --revert` restores the original JavaScript and HTML, including
+the original four-link limit. A later normal build restores the workspace.
 
 `helper.js` is deliberately **not** themed. It is the content script injected
 into every website you browse; its tooltips sit on other people's pages,
@@ -123,6 +146,42 @@ It degrades quietly when offline and never fails a build. Skip it with
 
 Expect `recolor.py` to emit WARNs if Curius restructured their CSS — each
 one is a substitution that no longer matches and needs re-deriving.
+
+`newtab_layout.py` rejects an unknown bundle if its patch anchors change. Update
+those anchors against the new original bundle and run the checks below before
+loading a rebuilt extension.
+
+## Verification
+
+From `dark-theme/`:
+
+```sh
+python3 -m unittest test_newtab_layout.py
+node --test workspace/model.test.mjs workspace/shelf-api.test.mjs
+```
+
+Browser tests load the actual generated extension UI with isolated Chrome APIs
+and fixture API responses. They exercise ten native recent links, both panels,
+todos, bookshelf segments, keyboard navigation, pagination, retries, login state,
+and overflow at desktop, laptop, tablet, and phone widths. They do not access a
+real account or verify live authentication.
+
+Install browser/type-check tooling outside the repository if it is not already
+available, then build and verify:
+
+```sh
+npm install --prefix /tmp/curius-ui-verification --no-audit --no-fund playwright@1.49.1 typescript@5.9.3
+node /tmp/curius-ui-verification/node_modules/playwright/cli.js install chromium
+python3 build.py --no-check
+node /tmp/curius-ui-verification/node_modules/typescript/bin/tsc -p workspace/tsconfig.json
+CURIUS_PLAYWRIGHT_MODULE=/tmp/curius-ui-verification/node_modules/playwright/index.mjs node --test tests/workspace.browser.test.mjs
+```
+
+Set `CURIUS_SCREENSHOT_PATH` and `CURIUS_MOBILE_SCREENSHOT_PATH` to save fixture
+desktop and mobile screenshots. The public saved-links response fields were
+also checked against a live profile; live account authentication remains
+unverified. See
+[the workspace architecture decision](workspace/ADR.md) for the bundle boundary.
 
 ## Caution
 
