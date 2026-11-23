@@ -8,6 +8,19 @@ shows up to 10 recent links, and adds a todo panel on the left and an always-ope
 bookshelf on the right. The bookshelf segments are Pages, Notes, Favorites, and
 To Read. On narrow screens the expanded panels stack below the center.
 
+The bookshelf follows the user-page layout: compact sans-serif rows, inline
+domains, saved dates, topic tags, highlight counts, search above the tabs, and
+small selected-tab pills. Search uses Curius's paginated bookmark endpoint.
+
+Recents initially shows 10 saves, ordered by saved date, with More recents to
+reveal additional available saves. It has no today-only filter and can show
+multiple saves by the same person. Curius's original `followingLinks` endpoint
+returns only one latest save per followed person. The workspace combines those
+results with the history returned by `groupLinks`, retaining only people in the
+followed-user feed. This is bounded to two requests; it does not crawl every
+person's bookshelf. Available history depends on Curius's response. If history
+fails, the latest-save feed remains usable and the failure is shown.
+
 Todos support adding, completing, reopening, and deleting tasks. They are UI-only:
 tasks live in the current tab and reset when it is reloaded. No tasks are stored
 or sent to a server.
@@ -29,7 +42,7 @@ Install instructions are in the [root README](../README.md).
     dark.css                   CSS layer for stable class names
     curius-site-dark.user.css  the website userstyle
     *.js.orig / *.html.orig    pristine sources
-    workspace/                 typed panel modules and responsive styles
+    workspace/                 typed panels, recent feed, and responsive styles
     newtab_layout.py           guarded patches to the native new-tab bundle
     tests/                     isolated browser fixture and behavior checks
 
@@ -157,12 +170,13 @@ From `dark-theme/`:
 
 ```sh
 python3 -m unittest test_newtab_layout.py
-node --test workspace/model.test.mjs workspace/shelf-api.test.mjs
+node --test workspace/model.test.mjs workspace/shelf-api.test.mjs workspace/recents-api.test.mjs
 ```
 
 Browser tests load the actual generated extension UI with isolated Chrome APIs
-and fixture API responses. They exercise ten native recent links, both panels,
-todos, bookshelf segments, keyboard navigation, pagination, retries, login state,
+and fixture API responses. They exercise ten chronological recent saves,
+multiple saves per person, older dates, More recents, both panels, todos,
+profile-style metadata, bookshelf search and segments, keyboard navigation, pagination, retries, login state,
 and overflow at desktop, laptop, tablet, and phone widths. They do not access a
 real account or verify live authentication.
 

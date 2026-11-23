@@ -28,7 +28,8 @@ END = "<!-- END curius-dark -->"
 WORKSPACE = HERE / "workspace"
 WORKSPACE_FILES = (
     "main.mjs", "dom.mjs", "model.mjs", "shelf-api.mjs", "todos.mjs",
-    "bookshelf.mjs", "workspace.css",
+    "bookshelf.mjs", "bookmark-row.mjs", "api-reader.mjs", "recents-api.mjs",
+    "recents.mjs", "workspace.css",
 )
 
 EXT_ID = "fbpnbdifockifjiimogdjndhpmmfgjkl"

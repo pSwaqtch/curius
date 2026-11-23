@@ -33,6 +33,16 @@ test("public profile reads omit Authorization when no session is present", async
   assert.deepEqual(await client.loadPage(request()), []);
 });
 
+test("bookshelf search passes a trimmed query to the paginated endpoint", async () => {
+  const client = createShelfClient({ getToken: async () => null, fetcher: async (address) => {
+    const url = new URL(address);
+    assert.equal(url.searchParams.get("query"), "tools & thought");
+    assert.equal(url.searchParams.get("page"), "2");
+    return Response.json({ userSaved: [link] });
+  } });
+  assert.deepEqual(await client.loadPage({ ...request(), page: 2, query: "  tools & thought  " }), [link]);
+});
+
 test("authentication and server errors are surfaced", async () => {
   for (const [status, message] of [[401, /Sign in/], [403, /Sign in/], [500, /500/]]) {
     const client = createShelfClient({ getToken: async () => null,

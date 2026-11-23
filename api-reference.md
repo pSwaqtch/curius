@@ -425,6 +425,7 @@ Create a group. **Auth required.**
 Get links from group members or your network.
 - **Query:** `?user=&groupSlug=&overview=&randomHighlight=`
 - **Response:** `{ users }` — array of `{ user: User, links: Link[] }`, optionally with `randomHighlight`
+- **Scope caveat (verified 2026-11-23):** public `groupLinks?user=<userLink>` results were not limited to that user's followed people. Do not rely on `user` to scope this response. The workspace intersects returned user IDs with `/users/:uid/followingLinks` and retains that endpoint's latest saves when history is unavailable.
 
 ### PUT /user/group
 Add a user to a group. **Auth required.**

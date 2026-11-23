@@ -11,6 +11,9 @@ HALF_WIDTH = "calc(min(90vw, 750px)/2)"
 RESPONSIVE_HALF_WIDTH = "calc(50% - 1px)"
 RECENT_ROW = "m?o.a.createElement(Vi.b,null,o.a.createElement(Vi.a"
 RESPONSIVE_RECENT_ROW = 'm?o.a.createElement(Vi.b,{style:{width:"100%"}},o.a.createElement(Vi.a'
+RECENT_COMPONENT_START = 'o.a.createElement(Pa,{userId:a,width:"100%"'
+RECENT_COMPONENT_END = 'setLoading:w},!C&&o.a.createElement("div",null))'
+RECENT_SLOT = 'o.a.createElement("div",{className:"curius-recents-slot"})'
 
 
 def patch_newtab(source: str) -> str:
@@ -30,4 +33,13 @@ def patch_newtab(source: str) -> str:
             raise ValueError(f"Curius new-tab bundle changed: expected exactly one {original!r}")
         source = source.replace(original, replacement, 1)
     source = source.replace(HALF_WIDTH, RESPONSIVE_HALF_WIDTH)
+    if source.count(RECENT_SLOT) == 1 and RECENT_COMPONENT_START not in source:
+        return source
+    if source.count(RECENT_COMPONENT_START) != 1 or source.count(RECENT_COMPONENT_END) != 1:
+        raise ValueError("Curius new-tab bundle changed: recent component anchors are missing or ambiguous")
+    start = source.index(RECENT_COMPONENT_START)
+    end = source.find(RECENT_COMPONENT_END, start)
+    if end < start:
+        raise ValueError("Curius new-tab bundle changed: recent component anchors are out of order")
+    source = source[:start] + RECENT_SLOT + source[end + len(RECENT_COMPONENT_END):]
     return source

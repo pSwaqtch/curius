@@ -42,25 +42,26 @@ after(async () => {
   await new Promise((resolve) => server?.close(resolve));
 });
 
-async function openPage(options = {}) {
+async function openPage(options = {}, beforeNavigate = async () => {}) {
   const page = await browser.newPage({ viewport: { width: 1512, height: 982 } });
   page.setDefaultTimeout(5_000);
   await installFixture(page, options);
+  await beforeNavigate(page);
   await page.goto(`${baseUrl}/newtab.html`);
   await page.locator("#todo-title").waitFor();
   return page;
 }
 
-test("native center retains Curius while showing ten recent links and both side panels", async () => {
+test("native center shows ten chronological recent saves, including multiple saves per person", async () => {
   const page = await openPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator(".curius-native-center").waitFor();
   await page.locator(".workspace-bookshelf .shelf-item").first().waitFor();
-  const nativeLinks = await page.locator(".curius-native-center").getByText(LINKS[9].title, { exact: true }).count();
-  assert.ok(nativeLinks > 0, "tenth recent link is visible");
-  assert.ok(await page.locator(".curius-native-center").getByText("Reader 10", { exact: true }).count() > 0);
-  assert.equal(await page.locator(".curius-native-center").getByText("Reader 11", { exact: true }).count(), 0);
+  await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 10);
+  assert.equal(await page.locator(".recent-person").getByText("Reader 1", { exact: true }).count(), 2);
+  assert.equal(await page.locator(".recent-save").getByText("Unrelated public save", { exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "More recents", exact: true }).isVisible(), true);
   assert.equal(await page.getByRole("tab").count(), 4);
   assert.equal(await page.locator(".shelf-item").count(), 12);
   const left = await page.locator(".workspace-todos").boundingBox();
@@ -79,6 +80,65 @@ test("native center retains Curius while showing ten recent links and both side 
     await page.getByRole("checkbox", { name: "Complete Read the saved essay", exact: true }).check();
     await page.screenshot({ path: process.env.CURIUS_SCREENSHOT_PATH, fullPage: true });
   }
+  await page.close();
+});
+
+test("More recents reveals older saves without a today-only filter", async () => {
+  const page = await openPage();
+  await page.getByRole("button", { name: "More recents", exact: true }).waitFor();
+  await page.getByRole("button", { name: "More recents", exact: true }).click();
+  assert.equal(await page.locator(".recent-save").count(), 14);
+  assert.equal(await page.locator(".recent-person").getByText("Reader 1", { exact: true }).count(), 3);
+  await page.locator(".recents-list").getByText("An older save from yesterday", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "More recents", exact: true }).isVisible(), false);
+  await page.close();
+});
+
+test("history outages preserve latest saves and surface the degradation", async () => {
+  const page = await openPage({}, async (page) => {
+    await page.route("https://curius.app/api/groupLinks", (route) => route.fulfill({ status: 503, json: {}, headers: {
+      "Access-Control-Allow-Origin": route.request().headers().origin,
+      "Access-Control-Allow-Credentials": "true",
+    } }));
+  });
+  await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 10);
+  assert.match(await page.locator(".recents-status").textContent(), /Showing each person’s latest save/);
+  assert.equal(await page.locator(".recent-person").getByText("Reader 1", { exact: true }).count(), 1);
+  await page.close();
+});
+
+test("a failed followed-user read exposes retry and never displays unscoped history", async () => {
+  const pattern = "https://curius.app/api/users/42/followingLinks";
+  const page = await openPage({}, async (page) => {
+    await page.route(pattern, (route) => route.fulfill({ status: 500, json: {}, headers: {
+      "Access-Control-Allow-Origin": route.request().headers().origin,
+      "Access-Control-Allow-Credentials": "true",
+    } }));
+  });
+  await page.getByRole("button", { name: "Retry recents", exact: true }).waitFor();
+  assert.equal(await page.locator(".recent-save").count(), 0);
+  await page.unroute(pattern);
+  await page.getByRole("button", { name: "Retry recents", exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 10);
+  assert.equal(await page.locator(".recents-status").textContent(), "");
+  await page.close();
+});
+
+test("profile-style bookshelf rows show metadata and search bookmarks", async () => {
+  const page = await openPage();
+  await page.locator(".shelf-item").first().waitFor();
+  assert.equal(await page.locator(".shelf-item time").count(), 12);
+  assert.equal(await page.locator(".shelf-highlight-count").textContent(), "1 highlight");
+  assert.equal(await page.locator(".shelf-tag").textContent(), "Design");
+  assert.equal(await page.locator(".shelf-excerpt").count(), 0);
+  const search = page.getByRole("searchbox", { name: "Search my bookshelf", exact: true });
+  await search.fill("tools for thought");
+  await page.waitForFunction(() => document.querySelectorAll(".shelf-item").length === 1);
+  assert.equal(await page.locator(".shelf-item-title").textContent(), LINKS[1].title);
+  await search.fill("no matching bookmark");
+  await page.getByText("No bookmarks match your search.", { exact: true }).waitFor();
+  await search.fill("");
+  await page.waitForFunction(() => document.querySelectorAll(".shelf-item").length === 12);
   await page.close();
 });
 

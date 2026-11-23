@@ -1,6 +1,8 @@
 /** Supply isolated Chrome APIs and Curius responses for offline browser verification. */
 
 export const USER = { id: 42, firstName: "Krupal", lastName: "", userLink: "krupal" };
+const FIXTURE_HOUR_MS = 60 * 60 * 1000;
+const FIXTURE_NOW_MS = Date.now();
 export const LINKS = Array.from({ length: 12 }, (_, index) => ({
   id: index + 1,
   title: ["A small web is still possible", "Designing tools for thought", "The craft of useful software",
@@ -12,15 +14,30 @@ export const LINKS = Array.from({ length: 12 }, (_, index) => ({
   favorite: index % 3 === 0,
   toRead: index % 2 === 0,
   createdBy: 42,
-  createdDate: "2026-11-23T08:00:00Z",
-  modifiedDate: "2026-11-23T08:00:00Z",
+  createdDate: new Date(FIXTURE_NOW_MS - (index + 1) * FIXTURE_HOUR_MS).toISOString(),
+  modifiedDate: new Date(FIXTURE_NOW_MS - (index + 1) * FIXTURE_HOUR_MS).toISOString(),
   readCount: 1,
   metadata: { full_text: "Ideas worth keeping and revisiting." },
   userReads: [],
-  topics: [],
+  topics: index === 0 ? [{ topic: "Design" }] : [],
   comments: index === 0 ? [{ id: 1, userId: 42, text: "Keep the interface close to the reading." }] : [],
   highlights: index === 0 ? [{ id: 1, userId: 42, highlight: "A small web is still possible", comment: "Return to this idea." }] : [],
 }));
+
+export const HISTORY_LINKS = [
+  { ...LINKS[0], id: 101, title: "Another save from the same reader", link: "https://example.com/history/101",
+    createdDate: new Date(FIXTURE_NOW_MS - 1.5 * FIXTURE_HOUR_MS).toISOString() },
+  { ...LINKS[0], id: 102, title: "An older save from yesterday", link: "https://example.com/history/102",
+    createdDate: new Date(FIXTURE_NOW_MS - 30 * FIXTURE_HOUR_MS).toISOString() },
+];
+export const NETWORK_GROUPS = [
+  ...LINKS.map((link, index) => ({
+    user: { ...USER, id: 100 + index, firstName: `Reader ${index + 1}`, userLink: `reader-${index + 1}` },
+    links: index === 0 ? [link, ...HISTORY_LINKS] : [link],
+  })),
+  { user: { id: 999, firstName: "Unfollowed reader", userLink: "outsider" },
+    links: [{ ...LINKS[0], id: 500, title: "Unrelated public save" }] },
+];
 
 /** @param {import('playwright').Page} page @param {{signedIn?: boolean}} [options] */
 export async function installFixture(page, { signedIn = true } = {}) {
@@ -61,6 +78,7 @@ export async function installFixture(page, { signedIn = true } = {}) {
     let body = {};
     if (url.pathname === "/api/user") body = signedIn ? { user: USER } : { message: "Sign in" };
     else if (url.pathname.endsWith("/searchLinks")) body = { links: LINKS };
+    else if (url.pathname === "/api/groupLinks") body = { users: NETWORK_GROUPS };
     else if (url.pathname.endsWith("/followingLinks")) body = { users: LINKS.map((link, index) => ({
       user: { ...USER, id: 100 + index, firstName: `Reader ${index + 1}`, userLink: `reader-${index + 1}` }, link,
     })) };
@@ -73,6 +91,8 @@ export async function installFixture(page, { signedIn = true } = {}) {
       let links = url.searchParams.get("page") === "0" ? LINKS : [];
       if (url.searchParams.get("favorited") === "1") links = links.filter((link) => link.favorite);
       if (url.searchParams.get("toRead") === "1") links = links.filter((link) => link.toRead);
+      const query = url.searchParams.get("query")?.toLowerCase();
+      if (query) links = links.filter((link) => `${link.title} ${link.link} ${link.snippet}`.toLowerCase().includes(query));
       body = { userSaved: links };
     } else if (url.pathname === "/api/activity") body = { activity: [] };
     else if (url.pathname.startsWith("/api/users/")) body = { user: USER, users: [] };

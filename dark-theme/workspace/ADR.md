@@ -9,10 +9,10 @@ Rebuilding the whole application would duplicate existing behavior and auth.
 
 ## Decision
 
-Keep the native React application. Apply three guarded bundle replacements:
-increase its collapsed recent-link limit, expose the current user through DOM
-attributes, and give its recent row a definite width for responsive columns.
-Replace the row's fixed half-widths with percentages. Always rebuild from the
+Keep the native React application, including its header, main search, highlights,
+and read-later UI. Guard the original recent-limit, user-marker, and row-width
+patches. Replace the native one-save-per-person component with a narrow DOM
+mount point for the workspace's recent-save list. Always rebuild from the
 pristine bundle; reject changed anchors instead of silently skipping them.
 
 Implement the panels as separate browser modules. Observe the user attributes
@@ -21,14 +21,31 @@ GET requests, paginate server-side, cancel superseded requests, and surface
 errors with a retry action. Pages and Notes use the saved-links endpoint;
 Favorites and To Read use its server filters. Notes selects the current user's
 annotations from loaded pages instead of eagerly crawling an entire library.
+Match the actual profile page's compact bookmark rows and tab styling. Include
+server-side bookshelf search with a short debounce and cancellation of stale
+requests.
+
+For Recents, fetch `users/:uid/followingLinks` and authenticated `groupLinks` in
+parallel. Merge saves by person and link ID, retain the latest save from every
+person, and order by saved date. History entries must belong to a person in the
+latest followed-user result. A public API comparison found unrelated people in
+`groupLinks`; the undocumented `user` query parameter did not reliably scope it.
+The workspace therefore does not use that parameter or trust group membership
+without checking it. A failed history read surfaces a notice while preserving
+the latest saves. A failed scope read fails the feed, rather than displaying
+unrelated public content.
+
+Show ten saves initially and reveal the remaining fetched saves in increments
+of ten. There is no date cutoff. History is limited to what these endpoints
+return; avoid a request for every followed person's full bookshelf.
 
 Keep todo state in the panel's closure. Tasks are UI-only and reset on reload;
 the interface states this behavior. No persistence or backend is introduced.
 
 ## Consequences
 
-The center retains the original Curius components, and new UI can be edited
-without modifying minified application logic. The extension build remains
+The center retains its surrounding original Curius components, and the new
+feed and panels can be edited without modifying their minified logic. The extension build remains
 Python-only; runtime panels have no package dependencies. Source JavaScript is
 checked through strict TypeScript/JSDoc contracts, with separate API/model,
 build, and browser behavior tests.

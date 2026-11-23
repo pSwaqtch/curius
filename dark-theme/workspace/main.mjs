@@ -4,6 +4,8 @@ import { element } from "./dom.mjs";
 import { createTodos } from "./todos.mjs";
 import { createBookshelf } from "./bookshelf.mjs";
 import { createShelfClient } from "./shelf-api.mjs";
+import { createRecentsClient } from "./recents-api.mjs";
+import { createRecents } from "./recents.mjs";
 
 /** @returns {Promise<string | null>} */
 function getToken() {
@@ -21,13 +23,19 @@ function mount() {
   if (!app || document.getElementById("curius-workspace")) return;
   const appRoot = app;
   const layout = element("div", { id: "curius-workspace" });
-  const shelf = createBookshelf(createShelfClient({ fetcher: window.fetch.bind(window), getToken }));
+  const dependencies = { fetcher: window.fetch.bind(window), getToken };
+  const shelf = createBookshelf(createShelfClient(dependencies));
+  const recents = createRecents(createRecentsClient(dependencies));
   app.before(layout);
   layout.append(createTodos(), app, shelf.panel);
   function syncUser() {
     const marker = appRoot.querySelector("[data-curius-user-id]");
     const id = Number(marker?.getAttribute("data-curius-user-id"));
-    shelf.setUser(Number.isSafeInteger(id) && id > 0 ? id : null, marker?.getAttribute("data-curius-user-link") ?? "");
+    const userId = Number.isSafeInteger(id) && id > 0 ? id : null;
+    shelf.setUser(userId, marker?.getAttribute("data-curius-user-link") ?? "");
+    const slot = appRoot.querySelector(".curius-recents-slot");
+    if (slot && slot.firstElementChild !== recents.panel) slot.replaceChildren(recents.panel);
+    recents.setUser(slot ? userId : null);
   }
   // The marker belongs to React; observing it avoids coupling the panels to React internals.
   const observer = new MutationObserver(syncUser);

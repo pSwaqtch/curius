@@ -1,7 +1,10 @@
 /** Keep the user's bookshelf visible with accessible segments and retryable paginated reads. */
 
 import { element, showMessage } from "./dom.mjs";
-import { domain, notesFor, safeUrl } from "./model.mjs";
+import { notesFor } from "./model.mjs";
+import { createBookmarkRow } from "./bookmark-row.mjs";
+
+const SEARCH_DEBOUNCE_MS = 250;
 
 /** @typedef {import('./shelf-api.mjs').Segment} Segment */
 /** @typedef {import('./model.mjs').SavedLink} SavedLink */
@@ -19,6 +22,9 @@ export function createBookshelf(client) {
   const profile = element("a", { class: "shelf-profile", "aria-label": "Open my bookshelf on Curius", target: "_blank", rel: "noopener noreferrer" }, "↗");
   profile.hidden = true;
   heading.append(title, profile);
+  const search = element("input", { type: "search", class: "shelf-search", placeholder: "Search my bookshelf",
+    "aria-label": "Search my bookshelf", autocomplete: "off" });
+  search.disabled = true;
   const tabs = element("div", { class: "shelf-tabs", role: "tablist", "aria-label": "Bookshelf sections" });
   const content = element("div", { class: "shelf-content", role: "tabpanel", id: "shelf-content", tabindex: "0", "aria-labelledby": "shelf-tab-pages" });
   const list = element("div", { class: "shelf-list", "aria-label": "Saved pages" });
@@ -26,7 +32,7 @@ export function createBookshelf(client) {
   const more = element("button", { type: "button", class: "shelf-more" }, "Load more");
   more.hidden = true;
   content.append(list, more);
-  panel.append(heading, tabs, status, content);
+  panel.append(heading, search, tabs, status, content);
 
   /** @type {Segment} */
   let segment = "pages";
@@ -37,31 +43,20 @@ export function createBookshelf(client) {
   let links = [];
   /** @type {AbortController | null} */
   let pending = null;
+  let query = "";
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let searchTimer = null;
 
   function renderLinks() {
     if (userId === null) return;
     const currentUserId = userId;
     const visible = segment === "notes" ? links.filter((link) => notesFor(link, currentUserId).length) : links;
-    list.replaceChildren(...visible.map((link) => {
-      const article = element("article", { class: "shelf-item" });
-      const url = safeUrl(link.link);
-      const name = url
-        ? element("a", { class: "shelf-item-title", href: url, target: "_blank", rel: "noopener noreferrer" }, link.title || domain(link.link))
-        : element("span", { class: "shelf-item-title" }, link.title || "Untitled page");
-      const meta = element("div", { class: "shelf-item-meta" });
-      meta.append(element("span", {}, domain(link.link)));
-      if (link.favorite) meta.append(element("span", { class: "shelf-favorite", "aria-label": "Favorite" }, "★"));
-      article.append(name, meta);
-      if (segment === "notes") {
-        for (const note of notesFor(link, currentUserId)) article.append(element("blockquote", { class: "shelf-note" }, note));
-      } else if (link.snippet) {
-        article.append(element("p", { class: "shelf-excerpt" }, link.snippet));
-      }
-      return article;
-    }));
+    list.replaceChildren(...visible.map((link) => createBookmarkRow(link,
+      { userId: currentUserId, showNotes: segment === "notes", showExcerpt: Boolean(query) })));
     if (!visible.length) {
       showMessage(list, segment === "notes" && links.length
         ? "No notes in the pages loaded. Load more to check older pages."
+        : query ? "No bookmarks match your search."
         : `No ${SEGMENTS.find((tab) => tab.id === segment)?.label.toLowerCase() ?? "pages"} here yet.`);
     }
   }
@@ -75,7 +70,7 @@ export function createBookshelf(client) {
     status.textContent = "Loading bookshelf…";
     more.disabled = true;
     try {
-      const page = await client.loadPage({ userId, segment, page: nextPage, signal: controller.signal });
+      const page = await client.loadPage({ userId, segment, page: nextPage, query, signal: controller.signal });
       if (controller.signal.aborted) return;
       const byId = new Map(links.map((link) => [link.id, link]));
       for (const link of page) byId.set(link.id, link);
@@ -99,6 +94,21 @@ export function createBookshelf(client) {
     }
   }
 
+  function resetResults() {
+    pending?.abort();
+    if (searchTimer !== null) clearTimeout(searchTimer);
+    nextPage = 0;
+    links = [];
+    list.replaceChildren();
+    more.hidden = true;
+  }
+  search.addEventListener("input", () => {
+    query = search.value.trim();
+    resetResults();
+    status.textContent = "Searching bookshelf…";
+    searchTimer = setTimeout(() => { searchTimer = null; void load(); }, SEARCH_DEBOUNCE_MS);
+  });
+
   const buttons = SEGMENTS.map((tab) => {
     const button = element("button", {
       type: "button", role: "tab", id: `shelf-tab-${tab.id}`, "aria-controls": "shelf-content",
@@ -107,10 +117,7 @@ export function createBookshelf(client) {
     button.addEventListener("click", () => {
       if (segment === tab.id) return;
       segment = tab.id;
-      nextPage = 0;
-      links = [];
-      list.replaceChildren();
-      more.hidden = true;
+      resetResults();
       content.setAttribute("aria-labelledby", button.id);
       list.setAttribute("aria-label", `Saved ${tab.label.toLowerCase()}`);
       for (const item of buttons) {
@@ -140,9 +147,11 @@ export function createBookshelf(client) {
     /** @param {number | null} id @param {string} [handle] */
     setUser(id, handle = "") {
       profile.hidden = !handle;
+      search.disabled = id === null;
       if (handle) profile.href = `https://curius.app/${encodeURIComponent(handle)}`;
       if (id === userId) return;
       pending?.abort();
+      if (searchTimer !== null) clearTimeout(searchTimer);
       userId = id;
       links = [];
       nextPage = 0;
