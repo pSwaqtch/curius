@@ -230,3 +230,63 @@ test("signed-out users keep the bookshelf hidden", async () => {
   assert.equal(await page.locator(".shelf-item").count(), 0);
   await page.close();
 });
+
+test("RSS panel sits under the todo list, merges RSS and Atom feeds, and persists them", async () => {
+  const now = Date.now();
+  const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Fixture Blog</title>
+    <item><title>Older RSS post</title><link>https://feeds.example/rss/1</link><pubDate>${new Date(now - 3 * 3600e3).toUTCString()}</pubDate></item>
+    <item><title>&lt;img src=x onerror=alert(1)&gt;</title><link>javascript:alert(1)</link></item></channel></rss>`;
+  const atom = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Fixture Atom</title>
+    <entry><title>Newest Atom post</title><link href="/atom/1"/><updated>${new Date(now - 3600e3).toISOString()}</updated></entry></feed>`;
+  const page = await openPage({}, async (page) => {
+    await page.route("https://feeds.example/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/rss.xml") return route.fulfill({ body: rss, contentType: "application/rss+xml", headers: { "Access-Control-Allow-Origin": "*" } });
+      if (path === "/atom.xml") return route.fulfill({ body: atom, contentType: "application/atom+xml", headers: { "Access-Control-Allow-Origin": "*" } });
+      return route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } });
+    });
+  });
+  const todos = await page.locator(".workspace-todos").boundingBox();
+  const feed = await page.locator(".workspace-rss").boundingBox();
+  assert.ok(feed.y >= todos.y + todos.height - 1, "feed is below the todo list");
+  assert.ok(Math.abs(feed.x - todos.x) <= 1 && Math.abs(feed.width - todos.width) <= 1);
+  assert.ok(Math.abs(feed.height - todos.height) <= 1, "todo and feed split the column 50/50");
+  await page.getByText("Add a feed to see its latest posts.", { exact: true }).waitFor();
+  const input = page.getByRole("textbox", { name: "Feed URL", exact: true });
+  for (const url of ["https://feeds.example/rss.xml", "https://feeds.example/atom.xml", "https://feeds.example/missing.xml"]) {
+    await input.fill(url);
+    await input.press("Enter");
+  }
+  await page.getByText("1 feed could not be loaded.", { exact: true }).waitFor();
+  const titles = await page.locator(".rss-item .recent-title").allTextContents();
+  assert.deepEqual(titles, ["Newest Atom post", "Older RSS post"]);
+  assert.equal(await page.locator(".rss-item a").first().getAttribute("href"), "https://feeds.example/atom/1");
+  assert.equal(await page.locator(".workspace-rss img").count(), 0);
+  assert.deepEqual(await page.evaluate(() => new Promise((resolve) => chrome.storage.local.get("curiusRssFeeds", (data) => resolve(data.curiusRssFeeds)))),
+    ["https://feeds.example/rss.xml", "https://feeds.example/atom.xml", "https://feeds.example/missing.xml"]);
+  await page.getByRole("button", { name: "Remove https://feeds.example/missing.xml", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector(".rss-status").textContent === "");
+  await page.close();
+});
+
+test("a single click on the To do or RSS title collapses it and gives the space to the other panel", async () => {
+  const page = await openPage({ openShelf: false });
+  const todoTitle = page.getByRole("button", { name: "To do", exact: true });
+  const rssTitle = page.getByRole("button", { name: "RSS", exact: true });
+  const side = await page.locator(".workspace-side").boundingBox();
+  await todoTitle.click();
+  assert.equal(await todoTitle.getAttribute("aria-expanded"), "false");
+  assert.equal(await page.getByRole("textbox", { name: "New task", exact: true }).isVisible(), false);
+  const rss = await page.locator(".workspace-rss").boundingBox();
+  assert.ok(rss.height > side.height * 0.75, "RSS expands into the freed space");
+  await rssTitle.click();
+  assert.equal(await page.getByRole("textbox", { name: "Feed URL", exact: true }).isVisible(), false);
+  await todoTitle.click();
+  assert.equal(await page.getByRole("textbox", { name: "New task", exact: true }).isVisible(), true);
+  const todos = await page.locator(".workspace-todos").boundingBox();
+  assert.ok(todos.height > side.height * 0.75, "todos expand while RSS is collapsed");
+  await rssTitle.click();
+  const [a, b] = [await page.locator(".workspace-todos").boundingBox(), await page.locator(".workspace-rss").boundingBox()];
+  assert.ok(Math.abs(a.height - b.height) <= 1, "both open restores the 50/50 split");
+  await page.close();
+});

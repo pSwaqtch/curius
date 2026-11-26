@@ -1,6 +1,6 @@
 /** Render an interactive, tab-local todo list without persistence or backend calls. */
 
-import { element } from "./dom.mjs";
+import { collapsibleTitle, element } from "./dom.mjs";
 
 const MAX_TASK_LENGTH = 240;
 
@@ -8,7 +8,7 @@ const MAX_TASK_LENGTH = 240;
 export function createTodos() {
   const panel = element("aside", { class: "workspace-panel workspace-todos", "aria-labelledby": "todo-title" });
   const heading = element("div", { class: "workspace-heading" });
-  const title = element("h2", { id: "todo-title" }, "To do");
+  const title = collapsibleTitle(panel, "todo-title", "To do");
   const count = element("span", { class: "workspace-count", "aria-label": "Open tasks" }, "0");
   heading.append(title, count);
   const form = element("form", { class: "todo-form", "aria-label": "Add a task" });

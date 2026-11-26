@@ -14,6 +14,14 @@ test("sun/moon sits after the bell and switches the native UI and panels without
   await page.locator(".shelf-item").first().waitFor();
   await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 10);
   assert.equal(await page.locator(".curius-theme-slot").evaluate((slot) => Boolean(slot.previousElementSibling.querySelector("svg"))), true);
+  assert.equal(await page.locator("nav .navbar-nav > .dropdown").isVisible(), false, "notification bell is hidden");
+  assert.equal(await page.locator(".curius-theme-slot").evaluate((slot) => {
+    const gear = document.createElement("button");
+    slot.after(gear);
+    const hidden = getComputedStyle(gear).display === "none";
+    gear.remove();
+    return hidden;
+  }), true, "the Chrome-only settings gear after the theme toggle is hidden");
   await page.getByRole("textbox", { name: "New task", exact: true }).fill("Keep this task while switching themes");
   await page.getByRole("button", { name: "Add task", exact: true }).click();
   const originalUrl = page.url();
@@ -31,7 +39,7 @@ test("sun/moon sits after the bell and switches the native UI and panels without
   assert.equal(light.recent, "rgb(33, 37, 41)");
   assert.equal(light.shelf, "rgb(33, 37, 41)");
   assert.equal(light.search, "rgb(248, 248, 248)");
-  assert.match(light.header, /255, 255, 255/);
+  assert.equal(light.header, "none", "the header bar is hidden; only its controls remain");
   assert.equal(await page.locator(".todo-item").count(), 1);
   assert.equal(await page.locator(".workspace-bookshelf").isVisible(), true);
   assert.equal(page.url(), originalUrl);

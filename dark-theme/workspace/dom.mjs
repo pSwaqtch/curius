@@ -13,6 +13,21 @@ export function element(tag, attributes = {}, text = "") {
   return node;
 }
 
+/** Build a panel title whose click collapses the panel down to its heading.
+ * @param {HTMLElement} panel @param {string} id @param {string} text @returns {HTMLHeadingElement} */
+export function collapsibleTitle(panel, id, text) {
+  const toggle = element("button", { type: "button", class: "workspace-collapse", "aria-expanded": "true" }, text);
+  toggle.addEventListener("click", () => {
+    const open = toggle.getAttribute("aria-expanded") !== "true";
+    toggle.setAttribute("aria-expanded", String(open));
+    panel.classList.toggle("is-collapsed", !open);
+  });
+  toggle.append(element("span", { class: "workspace-chevron", "aria-hidden": "true" }, "▾"));
+  const title = element("h2", { id });
+  title.append(toggle);
+  return title;
+}
+
 /** @param {HTMLElement} target @param {string} message */
 export function showMessage(target, message) {
   target.replaceChildren(element("p", { class: "workspace-message" }, message));

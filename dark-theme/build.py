@@ -28,7 +28,7 @@ BEGIN = "<!-- BEGIN curius-dark -->"
 END = "<!-- END curius-dark -->"
 WORKSPACE = HERE / "workspace"
 WORKSPACE_FILES = (
-    "main.mjs", "dom.mjs", "model.mjs", "shelf-api.mjs", "todos.mjs",
+    "main.mjs", "dom.mjs", "model.mjs", "shelf-api.mjs", "todos.mjs", "rss.mjs",
     "bookshelf.mjs", "bookmark-row.mjs", "api-reader.mjs", "recents-api.mjs",
     "recents.mjs", "bookshelf-toggle.mjs", "theme-store.mjs", "theme-toggle.mjs",
     "workspace.css", "theme.css",

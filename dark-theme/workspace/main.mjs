@@ -2,6 +2,7 @@
 
 import { element } from "./dom.mjs";
 import { createTodos } from "./todos.mjs";
+import { createRss } from "./rss.mjs";
 import { createBookshelf } from "./bookshelf.mjs";
 import { createShelfClient } from "./shelf-api.mjs";
 import { createRecentsClient } from "./recents-api.mjs";
@@ -34,7 +35,11 @@ function mount() {
     area: chrome.storage.local, changes: chrome.storage.onChanged, lastError: () => chrome.runtime.lastError,
   }) });
   app.before(layout);
-  layout.append(createTodos(), app, shelf.panel);
+  const side = element("div", { class: "workspace-side" });
+  side.append(createTodos(), createRss({
+    area: chrome.storage.local, lastError: () => chrome.runtime.lastError, fetcher: dependencies.fetcher,
+  }));
+  layout.append(side, app, shelf.panel);
   function syncUser() {
     const marker = appRoot.querySelector("[data-curius-user-id]");
     const id = Number(marker?.getAttribute("data-curius-user-id"));
