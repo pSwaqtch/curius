@@ -18,22 +18,19 @@ pristine bundle; reject changed anchors instead of silently skipping them.
 Implement the panels as separate browser modules. Observe the user attributes
 without accessing React internals. Inject the bookshelf's read client, use only
 GET requests, paginate server-side, cancel superseded requests, and surface
-errors with a retry action. Pages and Notes use the saved-links endpoint;
-Favorites and To Read use its server filters. Notes selects the current user's
-annotations from loaded pages instead of eagerly crawling an entire library.
+errors with a retry action. All four segments use `bookmark.listByHandle`;
+Notes, Favorites and To Read use its server filters (`notes`, `favorites`,
+`toRead`), so Notes no longer depends on which pages happen to be loaded.
 Match the actual profile page's compact bookmark rows and tab styling. Include
 server-side bookshelf search with a short debounce and cancellation of stale
 requests.
 
-For Recents, fetch `users/:uid/followingLinks` and authenticated `groupLinks` in
-parallel. Merge saves by person and link ID, retain the latest save from every
-person, and order by saved date. History entries must belong to a person in the
-latest followed-user result. A public API comparison found unrelated people in
-`groupLinks`; the undocumented `user` query parameter did not reliably scope it.
-The workspace therefore does not use that parameter or trust group membership
-without checking it. A failed history read surfaces a notice while preserving
-the latest saves. A failed scope read fails the feed, rather than displaying
-unrelated public content.
+For Recents, read `user.getFollowingActivity` (Curius 0.3.x tRPC API) with its
+maximum limit of 50. It is server-scoped to followed people and already returns
+several saves per person, so the earlier client-side merge of `followingLinks`
+with `groupLinks` history (needed under the removed REST API) is gone. Order by
+saved date. A failed read fails the feed with a retry action, rather than
+displaying unscoped content.
 
 Show five rows in the viewport, buffer the next rows, and append further fetched
 saves in increments of five as the user scrolls. Observe the first five rows to

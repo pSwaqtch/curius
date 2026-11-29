@@ -141,8 +141,10 @@ hr, .border, .border-top, .border-bottom, .border-left, .border-right {
 }
 
 /* ---- links ---- */
-a { color: var(--c-link); }
-a:hover { color: #8fbcff; }
+/* Bootstrap 5 (Curius 0.3.x) underlines links by default; keep the original
+   Bootstrap 4 behavior of underlining only on hover. */
+a { color: var(--c-link); text-decoration: none; }
+a:hover { color: #8fbcff; text-decoration: underline; }
 /* Links Curius renders as body text should stay body text. */
 a.channel, a.tag, a.grey-button, .selected a { color: inherit; }
 

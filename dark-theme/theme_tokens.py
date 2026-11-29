@@ -27,14 +27,14 @@ CSS_COLOR = re.compile(
 )
 JS_COLOR = re.compile(
     r"(?P<property>\b(?:color|background|backgroundColor|borderColor|black|paleBlue|lightBlue|borderGrey|palePurple|paleYellow|selfHighlightColor))"
-    r"(?P<separator>:\s*)(?P<quote>[\"'])(?P<color>\#[0-9a-fA-F]{3,8}|rgba?\([^\"']*\)|white|black|grey|linear-gradient\([^\"']*\))(?P=quote)"
+    r"(?P<separator>:\s*)(?P<quote>[\"'`])(?P<color>\#[0-9a-fA-F]{3,8}|rgba?\([^\"'`]*\)|white|black|grey|linear-gradient\([^\"'`]*\))(?P=quote)"
 )
 CONDITIONAL_COLOR = re.compile(
-    r"(?P<prefix>\?)(?P<quote>[\"'])(?P<color>\#(?:e4e4e7|b4b4bc|8b8b93|212226|25262b|2c2d33))(?P=quote)"
+    r"(?P<prefix>\?)(?P<quote>[\"'`])(?P<color>\#(?:e4e4e7|b4b4bc|8b8b93|212226|25262b|2c2d33))(?P=quote)"
 )
 CONDITIONAL_PAIR = re.compile(
-    r"\?(?P<quote>[\"'])(?P<color>\#(?:e4e4e7|b4b4bc|8b8b93|212226|25262b|2c2d33))(?P=quote)"
-    r"(?P<separator>\s*:\s*)(?P<other_quote>[\"'])(?P<other>\#[0-9a-fA-F]{3,8}|transparent|black|white|grey)(?P=other_quote)"
+    r"\?(?P<quote>[\"'`])(?P<color>\#(?:e4e4e7|b4b4bc|8b8b93|212226|25262b|2c2d33))(?P=quote)"
+    r"(?P<separator>\s*:\s*)(?P<other_quote>[\"'`])(?P<other>\#[0-9a-fA-F]{3,8}|transparent|black|white|grey)(?P=other_quote)"
 )
 
 

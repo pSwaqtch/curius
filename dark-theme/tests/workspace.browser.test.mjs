@@ -16,7 +16,6 @@ test("Recents shows five chronological rows with further saves buffered for scro
   await page.locator(".workspace-bookshelf .shelf-item").first().waitFor();
   await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 10);
   assert.equal(await page.locator(".recent-person").getByText("Reader 1", { exact: true }).count(), 2);
-  assert.equal(await page.locator(".recent-save").getByText("Unrelated public save", { exact: true }).count(), 0);
   await page.waitForFunction(() => document.querySelector(".workspace-recents").style.getPropertyValue("--recents-five-height") !== "");
   const visibleRows = await page.locator(".recents-list").evaluate((list) => {
     const viewport = list.getBoundingClientRect();
@@ -97,21 +96,8 @@ test("desktop Recents scrolls independently without increasing page height", asy
   await page.close();
 });
 
-test("history outages preserve latest saves and surface the degradation", async () => {
-  const page = await openPage({}, async (page) => {
-    await page.route("https://curius.app/api/groupLinks", (route) => route.fulfill({ status: 503, json: {}, headers: {
-      "Access-Control-Allow-Origin": route.request().headers().origin,
-      "Access-Control-Allow-Credentials": "true",
-    } }));
-  });
-  await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 10);
-  assert.match(await page.locator(".recents-status").textContent(), /Showing each person’s latest save/);
-  assert.equal(await page.locator(".recent-person").getByText("Reader 1", { exact: true }).count(), 1);
-  await page.close();
-});
-
-test("a failed followed-user read exposes retry and never displays unscoped history", async () => {
-  const pattern = "https://curius.app/api/users/42/followingLinks";
+test("a failed followed-user read exposes retry and recovers", async () => {
+  const pattern = "https://curius.app/trpc/user.getFollowingActivity?*";
   const page = await openPage({}, async (page) => {
     await page.route(pattern, (route) => route.fulfill({ status: 500, json: {}, headers: {
       "Access-Control-Allow-Origin": route.request().headers().origin,
@@ -194,7 +180,7 @@ test("bookshelf segments filter data, show notes, paginate, and support keyboard
 test("bookshelf failures can be retried without losing the selected segment", async () => {
   const page = await openPage();
   await page.locator(".shelf-item").first().waitFor();
-  await page.route("https://curius.app/api/users/42/links?*", (route) => route.fulfill({ status: 500,
+  await page.route("https://curius.app/trpc/bookmark.listByHandle?*", (route) => route.fulfill({ status: 500,
     json: { error: "Fixture failure" }, headers: {
       "Access-Control-Allow-Origin": route.request().headers().origin,
       "Access-Control-Allow-Credentials": "true",
@@ -202,7 +188,7 @@ test("bookshelf failures can be retried without losing the selected segment", as
   await page.getByRole("tab", { name: "Favorites", exact: true }).click();
   await page.getByRole("button", { name: "Try again", exact: true }).waitFor();
   assert.match(await page.locator(".shelf-status").textContent(), /500/);
-  await page.unroute("https://curius.app/api/users/42/links?*");
+  await page.unroute("https://curius.app/trpc/bookmark.listByHandle?*");
   await page.getByRole("button", { name: "Try again", exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll(".shelf-item").length === 4);
   assert.equal(await page.getByRole("tab", { name: "Favorites", exact: true }).getAttribute("aria-selected"), "true");

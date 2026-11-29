@@ -22,6 +22,8 @@
 #curius-workspace #app > div { margin-top: 0; }
 /* Drop the native header bar; its bookshelf, bell, and theme controls float in the top-right corner. */
 #curius-workspace nav.fixed-top { left: auto; width: auto; padding-right: 16px; background: none !important; backdrop-filter: none !important; }
+/* Bootstrap 5 colors navbar links through these variables; follow the active theme. */
+#curius-workspace nav.fixed-top { --bs-navbar-color: var(--c-text-2); --bs-navbar-hover-color: var(--c-text); --bs-navbar-active-color: var(--c-text); }
 #curius-workspace nav.fixed-top :is(.navbar-brand, .react-autosuggest__container) { display: none; }
 /* Also hide the notification bell and the settings gear that follows the theme toggle in Chrome. */
 #curius-workspace nav.fixed-top :is(.navbar-nav > .dropdown, .curius-theme-slot ~ *) { display: none; }

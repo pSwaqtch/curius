@@ -10,6 +10,7 @@ import { createRecents } from "./recents.mjs";
 import { createBookshelfToggle } from "./bookshelf-toggle.mjs";
 import { createThemeStore } from "./theme-store.mjs";
 import { createThemeToggle } from "./theme-toggle.mjs";
+import { userIdOf } from "./model.mjs";
 
 /** @returns {Promise<string | null>} */
 function getToken() {
@@ -40,21 +41,32 @@ function mount() {
     area: chrome.storage.local, lastError: () => chrome.runtime.lastError, fetcher: dependencies.fetcher,
   }));
   layout.append(side, app, shelf.panel);
+  /** @type {{id: number, userLink: string} | null} */
+  let user = null;
   function syncUser() {
-    const marker = appRoot.querySelector("[data-curius-user-id]");
-    const id = Number(marker?.getAttribute("data-curius-user-id"));
-    const userId = Number.isSafeInteger(id) && id > 0 ? id : null;
-    bookshelfToggle.setUser(userId, marker?.getAttribute("data-curius-user-link") ?? "");
+    const userId = user?.id ?? null;
+    bookshelfToggle.setUser(userId, user?.userLink ?? "");
     bookshelfToggle.syncLink();
     theme.syncNav();
     const slot = appRoot.querySelector(".curius-recents-slot");
     if (slot && slot.firstElementChild !== recents.panel) slot.replaceChildren(recents.panel);
     recents.setUser(slot ? userId : null);
   }
-  // The marker belongs to React; observing it avoids coupling the panels to React internals.
+  /** The extension's background worker stores the signed-in user; it is cleared or replaced on sign-out.
+   * @param {unknown} value */
+  function setStoredUser(value) {
+    const record = /** @type {{id?: unknown, userLink?: unknown} | null} */ (typeof value === "object" ? value : null);
+    const id = userIdOf(record?.id);
+    user = Number.isSafeInteger(id) ? { id, userLink: typeof record?.userLink === "string" ? record.userLink : "" } : null;
+    syncUser();
+  }
+  chrome.storage.local.get("user", (data) => setStoredUser(chrome.runtime.lastError ? null : data.user));
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && "user" in changes) setStoredUser(changes.user.newValue);
+  });
+  // Slots and nav links belong to React; observing them avoids coupling the panels to React internals.
   const observer = new MutationObserver(syncUser);
-  observer.observe(app, { childList: true, subtree: true, attributes: true,
-    attributeFilter: ["data-curius-user-id", "data-curius-user-link"] });
+  observer.observe(app, { childList: true, subtree: true });
   syncUser();
 }
 

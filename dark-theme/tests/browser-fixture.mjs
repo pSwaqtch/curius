@@ -30,14 +30,23 @@ export const HISTORY_LINKS = [
   { ...LINKS[0], id: 102, title: "An older save from yesterday", link: "https://example.com/history/102",
     createdDate: new Date(FIXTURE_NOW_MS - 30 * FIXTURE_HOUR_MS).toISOString() },
 ];
-export const NETWORK_GROUPS = [
-  ...LINKS.map((link, index) => ({
-    user: { ...USER, id: 100 + index, firstName: `Reader ${index + 1}`, userLink: `reader-${index + 1}` },
-    links: index === 0 ? [link, ...HISTORY_LINKS] : [link],
-  })),
-  { user: { id: 999, firstName: "Unfollowed reader", userLink: "outsider" },
-    links: [{ ...LINKS[0], id: 500, title: "Unrelated public save" }] },
-];
+const reader = (index) => ({ id: String(100 + index), name: `Reader ${index + 1}`, handle: `reader-${index + 1}` });
+const apiLink = (link) => ({ id: link.id, url: link.link, title: link.title, snippet: link.snippet });
+/** Followed-user activity as `user.getFollowingActivity` returns it: several saves per person, server-scoped. */
+export const ACTIVITY = [
+  ...LINKS.map((link, index) => ({ user: reader(index), link: apiLink(link), createdAt: link.createdDate })),
+  ...HISTORY_LINKS.map((link) => ({ user: reader(0), link: apiLink(link), createdAt: link.createdDate })),
+].map((row) => ({ ...row, note: null, notes: [], activityAt: row.createdAt }));
+/** A saved link as `bookmark.listByHandle` and `bookmark.list` return it. */
+export const toBookmark = (link) => ({
+  id: 1000 + link.id, note: null, isPinned: false, isFavorite: link.favorite, isToRead: link.toRead,
+  createdAt: link.createdDate, link: apiLink(link),
+  tags: link.topics.map((topic, index) => ({ id: index + 1, name: topic.topic, slug: topic.topic.toLowerCase() })),
+  notes: link.comments.map((note) => ({ id: note.id, userId: String(note.userId), text: note.text })),
+  highlights: link.highlights.map((item) => ({ id: item.id, text: item.highlight, linkId: link.id,
+    comments: [{ userId: String(item.userId), text: item.comment }] })),
+});
+const API_USER = { id: String(USER.id), name: USER.firstName, handle: USER.userLink };
 
 /** @param {import('playwright').Page} page @param {{signedIn?: boolean, theme?: 'light' | 'dark'}} [options] */
 export async function installFixture(page, { signedIn = true, theme = "dark" } = {}) {
@@ -71,7 +80,7 @@ export async function installFixture(page, { signedIn = true, theme = "dark" } =
       remove: (_, callback) => { callback?.(); return Promise.resolve(); },
     });
     window.chrome = {
-      storage: { local: area(local), sync: area({ hasseennewtab: true }),
+      storage: { local: area(local), sync: area({ hasseennewtab: true }), session: area({}),
         onChanged: { addListener(listener) { storageListeners.push(listener); }, removeListener() {} } },
       runtime: {
         id: "curius-test", lastError: null,
@@ -80,34 +89,50 @@ export async function installFixture(page, { signedIn = true, theme = "dark" } =
         openOptionsPage() {}, onMessage: { addListener() {} },
       },
       tabs: { update() {}, create() {}, query: (_, callback) => callback?.([]) },
-      cookies: { get: (_, callback) => callback(signedIn ? { value: "fixture-session" } : null) },
+      cookies: {
+        get: (_, callback) => callback(signedIn ? { value: "fixture-session" } : null),
+        getAll: (_, callback) => callback(signedIn ? [{ name: "jwt", value: "fixture-session", domain: "curius.app", hostOnly: true }] : []),
+      },
     };
   }, { user: USER, links: LINKS, signedIn, theme });
 
+  /** @param {string} procedure @param {any} input @returns {{data?: unknown, status?: number}} */
+  const answer = (procedure, input) => {
+    switch (procedure) {
+      case "user.me": return signedIn ? { data: API_USER } : { status: 401 };
+      case "user.getFollowingActivity": return { data: ACTIVITY.slice(0, input?.limit ?? 50) };
+      case "highlight.followingRecent": return { data: LINKS.slice(0, 2).map((link, index) => ({
+        user: reader(index), link: apiLink(link), highlight: { id: index + 1, text: "Ideas worth keeping",
+          contextBefore: "", createdAt: link.createdDate, userId: reader(index).id } })) };
+      case "bookmark.list": return { data: { bookmarks: LINKS.filter((link) => link.toRead).map(toBookmark), nextCursor: null } };
+      case "bookmark.listByHandle": {
+        let links = input?.page === 0 ? LINKS : [];
+        if (input?.filter === "favorites") links = links.filter((link) => link.favorite);
+        if (input?.filter === "toRead") links = links.filter((link) => link.toRead);
+        if (input?.filter === "notes") links = links.filter((link) => link.comments.length || link.highlights.length);
+        const query = input?.query?.toLowerCase();
+        if (query) links = links.filter((link) => `${link.title} ${link.link} ${link.snippet}`.toLowerCase().includes(query));
+        return { data: { bookmarks: links.map(toBookmark), nextCursor: null } };
+      }
+      case "notification.list": return { data: { notifications: [] } };
+      case "search.links": return { data: [] };
+      case "system.extensionNotice": return { data: null };
+      default: return { data: null };
+    }
+  };
+  // tRPC over GET: `/trpc/a,b?batch=1&input={"0":…,"1":…}` answers an array; unbatched calls answer one envelope.
   await page.route("https://curius.app/**", async (route) => {
     const url = new URL(route.request().url());
-    let body = {};
-    if (url.pathname === "/api/user") body = signedIn ? { user: USER } : { message: "Sign in" };
-    else if (url.pathname.endsWith("/searchLinks")) body = { links: LINKS };
-    else if (url.pathname === "/api/groupLinks") body = { users: NETWORK_GROUPS };
-    else if (url.pathname.endsWith("/followingLinks")) body = { users: LINKS.map((link, index) => ({
-      user: { ...USER, id: 100 + index, firstName: `Reader ${index + 1}`, userLink: `reader-${index + 1}` }, link,
-    })) };
-    else if (url.pathname.endsWith("/followingHighlights")) body = { users: LINKS.slice(0, 2).map((link, index) => ({
-      user: { ...USER, id: 100 + index, firstName: `Reader ${index + 1}`, userLink: `reader-${index + 1}` },
-      link, highlight: { id: index + 1, userId: 100 + index, createdDate: link.createdDate,
-        highlight: "Ideas worth keeping", comment: "A useful way to think about the web." },
-    })) };
-    else if (url.pathname.endsWith("/links")) {
-      let links = url.searchParams.get("page") === "0" ? LINKS : [];
-      if (url.searchParams.get("favorited") === "1") links = links.filter((link) => link.favorite);
-      if (url.searchParams.get("toRead") === "1") links = links.filter((link) => link.toRead);
-      const query = url.searchParams.get("query")?.toLowerCase();
-      if (query) links = links.filter((link) => `${link.title} ${link.link} ${link.snippet}`.toLowerCase().includes(query));
-      body = { userSaved: links };
-    } else if (url.pathname === "/api/activity") body = { activity: [] };
-    else if (url.pathname.startsWith("/api/users/")) body = { user: USER, users: [] };
-    await route.fulfill({ json: body, headers: {
+    const procedures = url.pathname.replace(/^\/trpc\//, "").split(",");
+    const batched = url.searchParams.get("batch") === "1";
+    const rawInput = JSON.parse(url.searchParams.get("input") ?? "null");
+    const results = procedures.map((procedure, index) => answer(procedure, batched ? rawInput?.[index] : rawInput));
+    const envelope = (result) => result.status
+      ? { error: { message: "UNAUTHORIZED", code: -32001, data: { code: "UNAUTHORIZED", httpStatus: result.status } } }
+      : { result: { data: result.data } };
+    const body = batched ? results.map(envelope) : envelope(results[0]);
+    const status = batched ? 200 : results[0].status ?? 200;
+    await route.fulfill({ status, json: body, headers: {
       "Access-Control-Allow-Origin": route.request().headers().origin || "http://localhost",
       "Access-Control-Allow-Credentials": "true",
       "Access-Control-Allow-Headers": "authorization,content-type",

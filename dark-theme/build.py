@@ -2,11 +2,13 @@
 """
 Build the themed extension with the native center and persistent workspace panels.
 
-Run after cloning, then load ./fork as an unpacked extension. apply.sh delegates
-to this same entry point so every rebuild includes the layout and panel assets.
+Run after cloning, then load ./fork as an unpacked extension. fork/ is generated:
+each build replaces it with a fresh copy of upstream/ (the pristine Web Store
+extension) and applies the theme, layout patches and panel assets on top. apply.sh
+delegates to this same entry point.
 
     python3 build.py             build
-    python3 build.py --revert    restore the stock light theme
+    python3 build.py --revert    restore the stock extension, unthemed
     python3 build.py --no-check  skip the upstream version check
 """
 
@@ -23,7 +25,11 @@ from newtab_layout import patch_newtab
 from theme_tokens import tokenize_css, tokenize_newtab
 
 HERE = Path(__file__).parent
-PAGES = ["newtab", "extension", "options"]
+PAGES = ["newtab", "popup", "options"]
+UPSTREAM = HERE / "upstream"
+FORK = HERE / "fork"
+# Chunks rendered on the new tab; tokenized so the light/dark toggle reaches them.
+NEWTAB_TOKENIZED = ("chunks/newtab-*.js", "chunks/ExtensionNotice-*.js")
 BEGIN = "<!-- BEGIN curius-dark -->"
 END = "<!-- END curius-dark -->"
 WORKSPACE = HERE / "workspace"
@@ -54,7 +60,7 @@ def check_upstream() -> None:
     than on a schedule. Failures here are never fatal: no network, or Google
     changing the endpoint, must not block a build.
     """
-    manifest = HERE / "fork" / "manifest.json"
+    manifest = UPSTREAM / "manifest.json"
     try:
         local = json.loads(manifest.read_text(encoding="utf-8"))["version"]
     except Exception:
@@ -78,8 +84,8 @@ def check_upstream() -> None:
         print(f"  ! Curius {upstream} is out upstream; this fork is {local}.")
         print("    The fork does not auto-update, so it will not pick up")
         print("    their fixes. To re-fork: install Curius from the Web")
-        print("    Store, copy its version folder over fork/, delete")
-        print("    fork/_metadata and the manifest's \"key\" and")
+        print("    Store, replace upstream/ with its version folder, delete")
+        print("    upstream/_metadata and the manifest's \"key\" and")
         print("    \"update_url\", then re-run this script.")
         print("    See README 'Caution'.")
         print()
@@ -102,7 +108,7 @@ def inject(revert: bool) -> bool:
             if not source.is_file():
                 print(f"error: workspace asset missing: {source}", file=sys.stderr)
                 return False
-        destination = HERE / "fork" / "workspace"
+        destination = FORK / "workspace"
         destination.mkdir(parents=True, exist_ok=True)
         for name in WORKSPACE_FILES:
             if name == "workspace.css":
@@ -111,12 +117,11 @@ def inject(revert: bool) -> bool:
                 shutil.copyfile(WORKSPACE / name, destination / name)
 
     for page in PAGES:
-        target = HERE / "fork" / f"{page}.html"
-        pristine = HERE / f"{page}.html.orig"
+        target = FORK / f"{page}.html"
+        pristine = UPSTREAM / f"{page}.html"
 
-        # Always write from the pristine source: repeated runs can't
-        # accumulate whitespace, and a fresh clone (where fork/*.html is
-        # gitignored and therefore absent) still builds.
+        # Always write from the pristine source, so repeated runs can't
+        # accumulate injected blocks.
         if not pristine.exists():
             print(f"error: {pristine} not found", file=sys.stderr)
             return False
@@ -145,9 +150,29 @@ def inject(revert: bool) -> bool:
     return True
 
 
+def copy_upstream() -> bool:
+    """Replace fork/ with a pristine copy of upstream/."""
+    if not (UPSTREAM / "manifest.json").is_file():
+        print(f"error: {UPSTREAM / 'manifest.json'} not found", file=sys.stderr)
+        return False
+    if FORK.exists():
+        shutil.rmtree(FORK)
+    shutil.copytree(UPSTREAM, FORK, ignore=shutil.ignore_patterns(".DS_Store"))
+    return True
+
+
+def one(pattern: str) -> Path:
+    matches = sorted(FORK.glob(pattern))
+    if len(matches) != 1:
+        raise ValueError(f"Curius bundle changed: expected one {pattern}, found {len(matches)}")
+    return matches[0]
+
+
 def main() -> int:
     revert = "--revert" in sys.argv
 
+    if not copy_upstream():
+        return 1
     if not revert:
         recolor = HERE / "recolor.py"
         if not recolor.exists():
@@ -156,23 +181,19 @@ def main() -> int:
         result = subprocess.run([sys.executable, str(recolor)])
         if result.returncode != 0:
             return result.returncode
-        bundle = HERE / "fork" / "dist" / "newtab.js"
         try:
-            updated = tokenize_newtab(patch_newtab(bundle.read_text(encoding="utf-8")))
+            for pattern in NEWTAB_TOKENIZED:
+                bundle = one(pattern)
+                source = bundle.read_text(encoding="utf-8")
+                if pattern.startswith("chunks/newtab-"):
+                    source = patch_newtab(source)
+                bundle.write_text(tokenize_newtab(source), encoding="utf-8")
+            css = one("assets/newtab-*.css")
+            css.write_text(tokenize_css(css.read_text(encoding="utf-8")), encoding="utf-8")
         except (OSError, ValueError) as error:
             print(f"error: {error}", file=sys.stderr)
             return 1
-        bundle.write_text(updated, encoding="utf-8")
         print()
-    else:
-        for page in PAGES:
-            source = HERE / f"{page}.js.orig"
-            destination = HERE / "fork" / "dist" / f"{page}.js"
-            if not source.is_file():
-                print(f"error: {source} not found", file=sys.stderr)
-                return 1
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, destination)
 
     if not inject(revert):
         return 1

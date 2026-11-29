@@ -26,6 +26,13 @@ class ThemeTokenTests(unittest.TestCase):
         self.assertIn('black:"var(--c-text)"', result)
         self.assertIn('x?"var(--c-surface-2)":"transparent"', result)
 
+    def test_backtick_literals_from_newer_bundles_are_tokenized_without_overrunning(self) -> None:
+        source = "const s={color:`rgba(0, 0, 0, 0.7)`,background:`#25262b`,x:`f(y)`};"
+        result = tokenize_newtab(source)
+        self.assertIn("color:`var(--c-text)`", result)
+        self.assertIn("background:`var(--c-surface-2)`", result)
+        self.assertIn("x:`f(y)`", result)
+
     def test_repeated_tokenization_is_idempotent(self) -> None:
         source = 'const style={color:"#e4e4e7"};a{background:#25262b;color:rgba(255,255,255,.5)}'
         result = tokenize_newtab(source)

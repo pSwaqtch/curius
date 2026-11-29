@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Rewrite light-theme colors inside the Curius newtab bundle.
+Rewrite light-theme colors inside the Curius extension bundles.
 
 Why this exists: the UI is built with styled-components (runtime class
 names) plus some inline React style objects. External CSS can't reliably
@@ -8,7 +8,8 @@ target the first and can't touch the second at all. Since the fork is our
 own copy, substituting the color literals at the source is both simpler
 and more complete than fighting them with overrides.
 
-Always rewrites from newtab.js.orig, so it is safe to re-run.
+build.py copies the pristine upstream/ tree into fork/ before this runs, so
+every run rewrites pristine sources and is safe to repeat.
 """
 
 import re
@@ -17,11 +18,18 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 
-# Bundles we retheme. helper.js is deliberately excluded: it is the content
-# script injected into every site you browse, and its white tooltips/buttons
-# sit on other people's (mostly light) pages. Darkening those would make the
-# Curius UI clash everywhere except on dark sites.
-BUNDLES = ["newtab", "extension", "options"]
+# Bundles we retheme, keyed by role; chunk names carry a content hash, so they
+# are found by pattern. content-scripts/ is deliberately excluded: it is
+# injected into every site you browse, and its white tooltips/buttons sit on
+# other people's (mostly light) pages. Darkening those would make the Curius
+# UI clash everywhere except on dark sites. "shared" holds the palette module
+# and components used by the new tab, popup and options pages alike.
+BUNDLES = {
+    "newtab": ["chunks/newtab-*.js", "assets/newtab-*.css"],
+    "shared": ["chunks/ExtensionNotice-*.js", "assets/ExtensionNotice-*.css"],
+    "popup": ["chunks/popup-*.js"],
+    "options": ["chunks/options-*.js"],
+}
 
 # Perceptual mapping, same reasoning as dark.css:
 #   light surfaces -> dark surfaces, stepped to preserve relative depth
@@ -50,8 +58,6 @@ SUBS = {
 
     # --- accent: hue held, luminance dropped ---
     # Only #ffe600, used as a UI accent (selected channel, offset button).
-    # #FEFD70 belongs to the highlight gradient, which stays bright and
-    # carries dark ink -- see RAW below.
     "#ffe600":  "#e6cf00",
 
     # --- popup-specific surfaces ---
@@ -89,7 +95,7 @@ PALETTE = [
     ('selfHighlightColor:"#ffff99"', 'selfHighlightColor:"#e6cf00"'),
 ]
 
-# Popup (extension.js) components. Applied to every bundle that contains
+# Popup components. Applied to every bundle that contains
 # them, unlike RAW below which is newtab-specific.
 POPUP = [
     # Title input: transparent background with no color set, so it inherited
@@ -150,8 +156,6 @@ RAW = [
         'background:"linear-gradient(rgba(255,255,255,1.0), rgba(255,255,255,0.8))"',
         'background:"linear-gradient(rgba(26,27,30,1.0), rgba(26,27,30,0.85))"',
     ),
-    # A lone inline white background
-    ('background:"#fff"', 'background:"#212226"'),
     # Inline muted greys -> lifted grey
     ('color:"grey"', 'color:"#8b8b93"'),
     # 70% black on white is solid primary text. The same opacity on a dark
@@ -161,21 +165,6 @@ RAW = [
     ('color:"#343a40"', 'color:"#e4e4e7"'),
     # Bootstrap navbar variant is light; its own text rules assume dark ink
     ('variant:"light"', 'variant:"dark"'),
-    # Bootstrap <mark> is a pale cream meant for black ink; keep that
-    # relationship rather than inverting it.
-    (".mark,mark{padding:.2em;background-color:#fcf8e3}",
-     ".mark,mark{padding:.2em;background-color:#e6cf00;color:#17180f}"),
-    # Bootstrap card / list-group / modal surfaces (minified, no spaces)
-    ("background-color:#fff;background-clip:border-box",
-     "background-color:#212226;background-clip:border-box"),
-    ("background-color:#fff;background-clip:padding-box",
-     "background-color:#212226;background-clip:padding-box"),
-    # The highlight gradient is a yellow->salmon wash designed for black ink.
-    # Keep it bright and force dark text on it, exactly as in the light theme,
-    # instead of letting inherited light text turn it muddy.
-    ("background: linear-gradient(108.99deg, #FEFD70 5.28%, rgba(255, 230, 0, 0.993167) 20.83%, #F88F6F 129.61%);",
-     "background: linear-gradient(108.99deg, #FEFD70 5.28%, rgba(255, 230, 0, 0.993167) 20.83%, #F88F6F 129.61%);\\n  color: #17180f;"),
-
     # --- styled-components that use bare keywords, not hex ---
 
     # NOTE: these templates contain real newlines, not escaped ones.
@@ -199,8 +188,8 @@ RAW = [
     # names). Same reasoning as the inline rgba above: these are primary
     # content, so they go to full-strength body text rather than a
     # translucent grey that sinks into the dark ground.
-    ("font-family: Source Sans Pro;\n  color: rgba(0, 0, 0, 0.7);",
-     "font-family: Source Sans Pro;\n  color: #e4e4e7;"),
+    ("font-family: Curius Source Sans Pro;\n  color: rgba(0, 0, 0, 0.7);",
+     "font-family: Curius Source Sans Pro;\n  color: #e4e4e7;"),
     ("color: rgba(0, 0, 0, 0.54) !important;",
      "color: #b4b4bc !important;"),
     ("margin: 3px;\n  color: rgba(0, 0, 0, 0.6);",
@@ -209,54 +198,63 @@ RAW = [
      "&:hover {\n    background-color: #25262b;\n    color: #ffffff;\n  }"),
 
     # The "Curius" wordmark: black ink -> body text.
-    ("Qr=l.a.a`\n  color: black;\n  :hover {\n    color: black;",
-     "Qr=l.a.a`\n  color: #e4e4e7;\n  :hover {\n    color: #ffffff;"),
+    ("No=n.a`\n  color: black;\n  text-decoration: none;\n  :hover {\n    color: black;",
+     "No=n.a`\n  color: #e4e4e7;\n  text-decoration: none;\n  :hover {\n    color: #ffffff;"),
 
     # Inline highlight wash on saved text. A 20%-opacity yellow reads as a
     # marker over white, but over a dark ground it just muddies the text.
     # Go opaque and put dark ink on it, preserving the "highlighter" reading.
-    ("cs=l.a.div`\n  background-color: rgba(240, 230, 0, 0.2);\n  &:hover {\n    background-color: #ffe60099;\n  }",
-     "cs=l.a.div`\n  background-color: rgba(240, 230, 0, 0.85);\n  color: #17180f;\n  &:hover {\n    background-color: rgba(240, 230, 0, 1);\n  }"),
+    ("Ml=n.div`\n  background-color: rgba(240, 230, 0, 0.2);\n  &:hover {\n    background-color: #ffe60099;\n  }",
+     "Ml=n.div`\n  background-color: rgba(240, 230, 0, 0.85);\n  color: #17180f;\n  &:hover {\n    background-color: rgba(240, 230, 0, 1);\n  }"),
 ]
 
 
-def retheme(name: str) -> bool:
-    """Rewrite one bundle from its pristine copy. Returns False on failure."""
-    src = HERE / f"{name}.js.orig"
-    dst = HERE / "fork" / "dist" / f"{name}.js"
+def _variants(old: str, new: str) -> list[tuple[str, str]]:
+    """Curius 0.3.x minifies string literals to backticks; accept both forms."""
+    pairs = [(old, new)]
+    if '"' in old:
+        pairs.append((old.replace('"', "`"), new.replace('"', "`")))
+    return pairs
 
-    if not src.exists():
-        print(f"error: pristine bundle not found at {src}", file=sys.stderr)
+
+def retheme(role: str, path: Path) -> bool:
+    """Rewrite one bundle in place. Returns False on failure."""
+    if not path.is_file():
+        print(f"error: bundle not found at {path}", file=sys.stderr)
         return False
 
-    js = src.read_text(encoding="utf-8", errors="surrogateescape")
+    js = path.read_text(encoding="utf-8", errors="surrogateescape")
     original_len = len(js)
     counts: dict[str, int] = {}
 
     # Exact-block substitutions run FIRST, since they quote original color
     # values that the hex map would otherwise rewrite out from underneath.
-    # RAW is newtab-specific; PALETTE is shared by every bundle.
-    # options.js carries no palette or colors of its own -- it is styled
-    # entirely by options.html -- so don't warn about missing tokens there.
+    # RAW is newtab-specific; PALETTE lives in whichever chunk defines it.
     has_palette = "selfHighlightColor" in js
+    is_newtab_js = role == "newtab" and path.suffix == ".js"
 
-    exact = (PALETTE if has_palette else []) + (RAW if name == "newtab" else [])
+    exact = (PALETTE if has_palette else []) + (RAW if is_newtab_js else [])
     for old, new in exact:
-        n = js.count(old)
+        n = 0
+        for o, r in _variants(old, new):
+            k = js.count(o)
+            if k:
+                js = js.replace(o, r)
+                n += k
         if n:
-            js = js.replace(old, new)
             counts[old.splitlines()[0][:58]] = n
         else:
-            print(f"  WARN [{name}]: no match -> {old.splitlines()[0][:58]}",
+            print(f"  WARN [{path.name}]: no match -> {old.splitlines()[0][:58]}",
                   file=sys.stderr)
 
-    # POPUP components appear in some bundles but not others, so a miss here
-    # is expected rather than a problem worth warning about.
+    # POPUP and OVERLAY components appear in some bundles but not others, so a
+    # miss here is expected rather than a problem worth warning about.
     for old, new in POPUP + OVERLAY:
-        n = js.count(old)
-        if n:
-            js = js.replace(old, new)
-            counts[old.splitlines()[0][:58]] = n
+        for o, r in _variants(old, new):
+            n = js.count(o)
+            if n:
+                js = js.replace(o, r)
+                counts[old.splitlines()[0][:58]] = n
 
     # Body ink in any spacing form.
     js, n = INK_RE.subn(INK, js)
@@ -274,23 +272,39 @@ def retheme(name: str) -> bool:
     for old in sorted(SUBS, key=len, reverse=True):
         new = SUBS[old]
         pattern = re.escape(old) + r"(?![0-9a-fA-F])"
-        js, n = re.subn(pattern, new, js)
+        js, n = re.subn(pattern, new, js, flags=re.IGNORECASE)
         if n:
             counts[old] = n
 
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(js, encoding="utf-8", errors="surrogateescape")
+    path.write_text(js, encoding="utf-8", errors="surrogateescape")
 
     total = sum(counts.values())
-    print(f"{name}.js: {total} substitutions  "
+    print(f"{path.name}: {total} substitutions  "
           f"({original_len} -> {len(js)} bytes)")
     return True
 
 
+def bundle_paths(fork: Path) -> list[tuple[str, Path]]:
+    """Resolve each role's patterns to exactly one file, so drift fails loudly."""
+    found = []
+    for role, patterns in BUNDLES.items():
+        for pattern in patterns:
+            matches = sorted(fork.glob(pattern))
+            if len(matches) != 1:
+                raise FileNotFoundError(f"expected one {pattern} in {fork}, found {len(matches)}")
+            found.append((role, matches[0]))
+    return found
+
+
 def main() -> int:
+    try:
+        targets = bundle_paths(HERE / "fork")
+    except FileNotFoundError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     ok = True
-    for name in BUNDLES:
-        if not retheme(name):
+    for role, path in targets:
+        if not retheme(role, path):
             ok = False
     return 0 if ok else 1
 

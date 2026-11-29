@@ -1,30 +1,21 @@
-"""Apply guarded, repeatable layout changes to a pristine-derived Curius new-tab bundle."""
+"""Apply guarded, repeatable layout changes to a pristine-derived Curius new-tab chunk (Curius 0.3.2)."""
 
-RECENT_LINK_LIMIT = 10
-RECENT_ANCHOR = "P=c||T?w:v()(w).call(w,0,4)"
-ROOT_ANCHOR = "return o.a.createElement(ss,null,o.a.createElement(ls,null"
-ROOT_REPLACEMENT = (
-    'return o.a.createElement(ss,{className:"curius-native-center",'
-    '"data-curius-user-id":a,"data-curius-user-link":i},o.a.createElement(ls,null'
-)
+ROOT_ANCHOR = "return(0,K.jsxs)(jl,{children:[(0,K.jsx)(Al,"
+ROOT_REPLACEMENT = "return(0,K.jsxs)(jl,{className:`curius-native-center`,children:[(0,K.jsx)(Al,"
 HALF_WIDTH = "calc(min(90vw, 750px)/2)"
 RESPONSIVE_HALF_WIDTH = "calc(50% - 1px)"
-RECENT_ROW = "m?o.a.createElement(Vi.b,null,o.a.createElement(Vi.a"
-RESPONSIVE_RECENT_ROW = 'm?o.a.createElement(Vi.b,{className:"curius-native-feed",style:{width:"100%"}},o.a.createElement(Vi.a'
-RECENT_COMPONENT_START = 'o.a.createElement(Pa,{userId:a,width:"100%"'
-RECENT_COMPONENT_END = 'setLoading:w},!C&&o.a.createElement("div",null))'
-RECENT_SLOT = 'o.a.createElement("div",{className:"curius-recents-slot"})'
-THEME_ANCHOR = 'o.a.createElement(qr,u()({user:t,isExtension:!0},n)),(Gr.isChrome'
-THEME_REPLACEMENT = 'o.a.createElement(qr,u()({user:t,isExtension:!0},n)),o.a.createElement("span",{className:"curius-theme-slot"}),(Gr.isChrome'
+RECENT_ROW = "u?(0,K.jsxs)(W,{children:[(0,K.jsx)(Ke,{style:{width:v?"
+RESPONSIVE_RECENT_ROW = "u?(0,K.jsxs)(W,{className:`curius-native-feed`,style:{width:`100%`},children:[(0,K.jsx)(Ke,{style:{width:v?"
+RECENT_COMPONENT_START = "(0,K.jsx)(ts,{userId:t,width:`100%`"
+RECENT_COMPONENT_END = "setLoading:h,children:!b&&(0,K.jsx)(`div`,{})})"
+RECENT_SLOT = "(0,K.jsx)(`div`,{className:`curius-recents-slot`})"
+THEME_ANCHOR = "(0,K.jsx)(Ao,{user:e,isExtension:!0,...t}),(Mo.isChrome"
+THEME_REPLACEMENT = "(0,K.jsx)(Ao,{user:e,isExtension:!0,...t}),(0,K.jsx)(`span`,{className:`curius-theme-slot`}),(Mo.isChrome"
 
 
 def patch_newtab(source: str) -> str:
     """Patch the known upstream version, or reject drift before producing a broken UI."""
-    recent = RECENT_ANCHOR.replace(
-        "0,4)", f"0,{RECENT_LINK_LIMIT})"
-    )
     patches = [
-        (RECENT_ANCHOR, recent),
         (ROOT_ANCHOR, ROOT_REPLACEMENT),
         (RECENT_ROW, RESPONSIVE_RECENT_ROW),
         (THEME_ANCHOR, THEME_REPLACEMENT),
@@ -44,5 +35,4 @@ def patch_newtab(source: str) -> str:
     end = source.find(RECENT_COMPONENT_END, start)
     if end < start:
         raise ValueError("Curius new-tab bundle changed: recent component anchors are out of order")
-    source = source[:start] + RECENT_SLOT + source[end + len(RECENT_COMPONENT_END):]
-    return source
+    return source[:start] + RECENT_SLOT + source[end + len(RECENT_COMPONENT_END):]

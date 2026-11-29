@@ -12,7 +12,7 @@ test("bookshelf is hidden and unfetched by default; equal side columns keep the 
   const reads = [];
   const page = await openPage({}, async (page) => {
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/api/users/42/links") reads.push(request.url());
+      if (new URL(request.url()).pathname === "/trpc/bookmark.listByHandle") reads.push(request.url());
     });
   });
   await page.waitForFunction(() => document.querySelectorAll(".recent-save").length === 10);

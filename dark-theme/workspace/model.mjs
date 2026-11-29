@@ -13,6 +13,47 @@ export function isSavedLink(value) {
     && "link" in value && typeof value.link === "string" && "title" in value && typeof value.title === "string";
 }
 
+/** @param {unknown} value @returns {value is Record<string, any>} */
+function isRecord(value) {
+  return typeof value === "object" && value !== null;
+}
+
+/** @param {unknown} value @returns {number} Curius serializes user ids as decimal strings. */
+export function userIdOf(value) {
+  const id = typeof value === "string" && /^[1-9][0-9]*$/.test(value) ? Number(value) : value;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : NaN;
+}
+
+/** Convert one `bookmark.listByHandle` row into the workspace link record, or null when malformed.
+ * @param {unknown} raw @param {number} ownerId @returns {SavedLink | null} */
+export function fromBookmark(raw, ownerId) {
+  if (!isRecord(raw) || !isRecord(raw.link)) return null;
+  const { link } = raw;
+  if (!Number.isSafeInteger(link.id) || typeof link.url !== "string") return null;
+  const title = typeof link.title === "string" && link.title.trim() ? link.title : link.url;
+  const notes = Array.isArray(raw.notes) ? raw.notes.filter(isRecord) : [];
+  const highlights = Array.isArray(raw.highlights) ? raw.highlights.filter(isRecord) : [];
+  return {
+    id: link.id, link: link.url, title,
+    ...(typeof link.snippet === "string" ? { snippet: link.snippet } : {}),
+    favorite: raw.isFavorite === true, toRead: raw.isToRead === true,
+    ...(typeof raw.createdAt === "string" ? { createdDate: raw.createdAt } : {}),
+    topics: (Array.isArray(raw.tags) ? raw.tags : [])
+      .filter((tag) => isRecord(tag) && typeof tag.name === "string").map((tag) => ({ topic: tag.name })),
+    comments: [
+      ...(typeof raw.note === "string" ? [{ userId: ownerId, text: raw.note }] : []),
+      ...notes.map((note) => ({ userId: userIdOf(note.userId), text: note.text })),
+    ],
+    // Bookmark highlights belong to the bookmark owner; their replies carry their own authors.
+    highlights: highlights.map((item) => ({
+      userId: ownerId, highlight: item.text,
+      comment: (Array.isArray(item.comments) ? item.comments : [])
+        .filter((reply) => isRecord(reply) && userIdOf(reply.userId) === ownerId && typeof reply.text === "string")
+        .map((reply) => reply.text).join("\n") || undefined,
+    })),
+  };
+}
+
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
