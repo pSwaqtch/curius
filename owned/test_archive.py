@@ -9,7 +9,7 @@ from typing import Any, Callable
 import unittest
 from unittest.mock import patch
 
-from owned.archive import Archive, ArchiveError, PAGE_SIZE, MAX_SAFE_INTEGER
+from owned.archive import Archive, ArchiveError, MAX_PAGE_SIZE, PAGE_SIZE, MAX_SAFE_INTEGER
 
 
 def person(identity: int) -> dict[str, Any]:
@@ -19,6 +19,11 @@ def person(identity: int) -> dict[str, Any]:
 def link(identity: int, **changes: object) -> dict[str, Any]:
     return {"id": identity, "title": f"Page {identity}", "link": f"https://example.com/{identity}",
             "createdDate": "2026-11-23T10:00:00Z", **changes}
+
+
+def bookmark(**fields: object) -> dict[str, Any]:
+    """A captured tRPC bookmark, as the exporter stores it under a link's `upstream` key."""
+    return {"id": 50, "link": {"id": 5}, "notes": [], "highlights": [], **fields}
 
 
 def snapshot() -> dict[str, Any]:
@@ -43,9 +48,9 @@ class ArchiveTests(unittest.TestCase):
         self.assertTrue(str(caught.exception))
 
     def test_unimported_archive_reports_absence(self) -> None:
-        for operation in (self.archive.users, self.archive.export_snapshot, self.archive.group_links,
+        for operation in (self.archive.users, self.archive.export_snapshot,
                           lambda: self.archive.shelf(1), lambda: self.archive.get_link(1, 1),
-                          lambda: self.archive.latest_following(1)):
+                          lambda: self.archive.following_activity(1, 50)):
             with self.subTest(operation=operation):
                 self.assert_error(404, operation)
 
@@ -73,6 +78,8 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual([1], [row["id"] for row in self.archive.shelf(2, to_read=True)])
         self.assertEqual([2], [row["id"] for row in self.archive.shelf(1, favorited=True)])
         self.assertEqual([], self.archive.shelf(1, favorited=True, to_read=True))
+        self.assertEqual([3], [row["id"] for row in self.archive.shelf(2, include_to_read=False)])
+        self.assertEqual([3, 1], [row["id"] for row in self.archive.shelf(2)])
 
     def test_null_flags_are_preserved_and_excluded_by_positive_filters(self) -> None:
         original = snapshot()
@@ -96,7 +103,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertNotEqual(first["snapshotId"], second["snapshotId"])
         self.assertEqual([8], [row["id"] for row in self.archive.shelf(1)])
         self.assertEqual([], self.archive.shelf(2))
-        self.assertEqual({"users": []}, self.archive.latest_following(1))
+        self.assertEqual([], self.archive.following_activity(1, 50))
         self.assertFalse(self.archive.import_snapshot(original)["changed"])
         self.assertEqual(replacement, self.archive.export_snapshot())
         with closing(sqlite3.connect(self.path)) as connection:
@@ -146,6 +153,9 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual([100, *range(PAGE_SIZE + 2, 3, -1)], [row["id"] for row in first])
         self.assertEqual([3, 2, 1, 101, 103, 102], [row["id"] for row in second])
         self.assertEqual([], self.archive.shelf(1, page=2))
+        self.assertEqual([100, *range(PAGE_SIZE + 2, 0, -1), 101, 103, 102],
+                         [row["id"] for row in self.archive.shelf(1, limit=MAX_PAGE_SIZE)])
+        self.assertEqual([PAGE_SIZE], [row["id"] for row in self.archive.shelf(1, page=3, limit=1)])
 
     def test_search_is_literal_and_matches_title_url_snippet(self) -> None:
         original = snapshot()
@@ -158,41 +168,58 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual([], self.archive.shelf(1, query="100__"))
         self.assertEqual(2, len(self.archive.shelf(1, query="")))
 
-    def test_following_is_explicit_scoped_and_latest_per_person(self) -> None:
+    def test_notes_filter_selects_links_the_owner_annotated(self) -> None:
+        original = snapshot()
+        original["shelves"][0]["links"] = [
+            link(1, comments=[{"userId": 1, "text": "mine"}]),
+            link(2, comments=[{"userId": 2, "text": "someone else"}], highlights=[{"user": {"id": 2}}]),
+            link(3, highlights=[{"user": {"id": 1}, "highlight": "mine"}]),
+            link(4, comments=["not an object", 1], highlights={"userId": 1}),
+            link(5, upstream=bookmark(notes=[{"userId": "1", "text": "mine"}])),
+            link(6, upstream=bookmark(note="page note")),
+            link(7, upstream=bookmark(highlights=[{"text": "mine"}])),
+            link(8, upstream=bookmark()),
+        ]
+        self.archive.import_snapshot(original)
+        self.assertEqual([7, 6, 5, 3, 1], sorted((row["id"] for row in self.archive.shelf(1, notes=True)), reverse=True))
+
+    def test_users_lists_every_captured_profile(self) -> None:
+        self.archive.import_snapshot(snapshot())
+        self.assertEqual([person(1), person(2), person(3)], self.archive.users())
+
+    def test_following_activity_is_explicit_scoped_and_newest_first(self) -> None:
         original = snapshot()
         original["shelves"].append({"userId": 3, "links": [link(300, createdDate="2027-01-01T00:00:00Z")]})
         self.archive.import_snapshot(original)
-        self.assertEqual({"users": [{"user": person(2), "link": link(3)}]}, self.archive.latest_following(1))
-        self.assertEqual({"users": []}, self.archive.latest_following(2))
+        self.assertEqual([{"user": person(2), "link": link(3)}, {"user": person(2), "link": link(1, toRead=True)}],
+                         self.archive.following_activity(1, 50))
+        self.assertEqual([], self.archive.following_activity(2, 50))
+        self.assertEqual(1, len(self.archive.following_activity(1, 1)))
         original["following"] = [{"userId": 1, "follows": [3, 2]}]
         self.archive.import_snapshot(original)
-        self.assertEqual([3, 2], [row["user"]["id"] for row in self.archive.latest_following(1)["users"]])
-
-    def test_group_links_includes_all_captured_people_and_full_history(self) -> None:
-        self.archive.import_snapshot(snapshot())
-        groups = self.archive.group_links()["users"]
-        self.assertEqual([1, 2, 3], [row["user"]["id"] for row in groups])
-        self.assertEqual([[2, 1], [3, 1], []], [[item["id"] for item in row["links"]] for row in groups])
-        self.assertEqual([person(1), person(2), person(3)], self.archive.users())
+        self.assertEqual([(3, 300), (2, 3), (2, 1)],
+                         [(row["user"]["id"], row["link"]["id"]) for row in self.archive.following_activity(1, 50)])
 
     def test_empty_snapshot_is_valid(self) -> None:
         empty = {**snapshot(), "users": [], "shelves": [], "following": [], "coverage": {}}
         self.archive.import_snapshot(empty)
         self.assertEqual(empty, self.archive.export_snapshot())
         self.assertEqual([], self.archive.users())
-        self.assertEqual({"users": []}, self.archive.group_links())
         self.assert_error(404, lambda: self.archive.shelf(1))
 
     def test_missing_resources_and_bad_query_arguments(self) -> None:
         self.archive.import_snapshot(snapshot())
         for operation in (lambda: self.archive.shelf(9), lambda: self.archive.get_link(1, 9),
-                          lambda: self.archive.get_link(9, 1), lambda: self.archive.latest_following(9)):
+                          lambda: self.archive.get_link(9, 1), lambda: self.archive.following_activity(9, 50)):
             self.assert_error(404, operation)
         for operation in (lambda: self.archive.shelf(True), lambda: self.archive.get_link(1, True),
-                          lambda: self.archive.latest_following(0), lambda: self.archive.shelf(1, page=True),
+                          lambda: self.archive.following_activity(0, 50), lambda: self.archive.following_activity(1, 0),
+                          lambda: self.archive.following_activity(1, True), lambda: self.archive.shelf(1, page=True),
                           lambda: self.archive.shelf(1, page=-1), lambda: self.archive.shelf(1, page=MAX_SAFE_INTEGER),
                           lambda: self.archive.shelf(1, query=None), lambda: self.archive.shelf(1, favorited=1),
-                          lambda: self.archive.shelf(1, to_read="1")):
+                          lambda: self.archive.shelf(1, to_read="1"), lambda: self.archive.shelf(1, notes=1),
+                          lambda: self.archive.shelf(1, limit=0), lambda: self.archive.shelf(1, limit=MAX_PAGE_SIZE + 1),
+                          lambda: self.archive.shelf(1, limit=True)):
             self.assert_error(400, operation)
 
     def test_invalid_imports_leave_previous_active_state_intact(self) -> None:

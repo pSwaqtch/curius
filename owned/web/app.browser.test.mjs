@@ -23,6 +23,19 @@ function fixtureLinks() {
   }));
 }
 
+/** Present a fixture link as `bookmark.listByHandle` returns it; highlights belong to the shelf owner. */
+const toBookmark = (link) => ({
+  id: 1000 + link.id, note: null, isPinned: false, isFavorite: link.favorite, isToRead: link.toRead,
+  createdAt: link.createdDate, link: { id: link.id, url: link.link, title: link.title, snippet: link.snippet },
+  tags: link.topics.map((topic, index) => ({ id: index + 1, name: topic.topic, slug: topic.topic.toLowerCase() })),
+  notes: link.comments.map((note) => ({ userId: String(note.userId), text: note.text })),
+  highlights: link.highlights.map((item) => ({ text: item.highlight, comments: [{ userId: String(item.userId), text: item.comment }] })),
+});
+const apiUser = (user) => ({ id: String(user.id), name: `${user.firstName} ${user.lastName}`, handle: user.userLink });
+
+/** @param {URL} url @returns {{procedure: string, input: any}} */
+const trpcCall = (url) => ({ procedure: url.pathname.replace(/^\/trpc\//, ""), input: JSON.parse(url.searchParams.get("input") ?? "null") });
+
 function createHarness() {
   let browser;
   let server;
@@ -53,26 +66,32 @@ function createHarness() {
       page.on("request", (request) => requests.push({ url: request.url(), method: request.method() }));
       page.on("pageerror", (error) => failures.push(error.message));
       let failedShelf = false;
-      await page.route("**/api/**", async (route) => {
+      await page.route(/\/(api|trpc)\//, async (route) => {
         const url = new URL(route.request().url());
         let data = {};
         let status = 200;
         if (options.empty && url.pathname === "/api/archive") { status = 404; }
         else if (url.pathname === "/api/archive") data = options.invalidMetadata ? {} : { ownerId: 7, capturedAt: "2026-11-23T10:00:00Z", coverage: { complete: false, following: options.noFollowing ? "not-exported" : "captured" } };
         else if (url.pathname === "/api/users/all") data = { users: [OWNER, FRIEND] };
-        else if (/\/users\/\d+\/links$/.test(url.pathname)) {
+        else if (url.pathname === "/trpc/bookmark.listByHandle") {
+          const { input } = trpcCall(url);
           if (options.failShelfOnce && !failedShelf) { failedShelf = true; status = 503; }
           let links = fixtureLinks();
-          if (url.searchParams.get("favorited") === "1") links = links.filter((link) => link.favorite);
-          if (url.searchParams.get("toRead") === "1") links = links.filter((link) => link.toRead);
-          const query = url.searchParams.get("query");
-          if (query) links = links.filter((link) => link.title.toLowerCase().includes(query.toLowerCase()));
-          const start = Number(url.searchParams.get("page")) * 2;
-          data = { userSaved: links.slice(start, start + 2) };
-        } else if (url.pathname.endsWith("/followingLinks")) data = { users: options.noFollowing ? [] : [{ user: FRIEND, link: fixtureLinks()[0] }] };
-        else if (url.pathname === "/api/groupLinks") data = { users: options.noFollowing ? [] : [{ user: FRIEND, links: fixtureLinks() }] };
-        else { status = 404; }
-        await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(data) });
+          if (input.filter === "favorites") links = links.filter((link) => link.favorite);
+          if (input.filter === "toRead") links = links.filter((link) => link.toRead);
+          if (input.filter === "notes") links = links.filter((link) => link.comments.length || link.highlights.length);
+          if (input.query) links = links.filter((link) => link.title.toLowerCase().includes(input.query.toLowerCase()));
+          const start = input.page * 2;
+          data = { bookmarks: links.slice(start, start + 2).map(toBookmark) };
+        } else if (url.pathname === "/trpc/user.getFollowingActivity") {
+          const link = fixtureLinks()[0];
+          data = options.noFollowing ? [] : [{ user: apiUser(FRIEND), link: { id: link.id, title: link.title, url: link.link },
+            note: null, notes: [], createdAt: link.createdDate, activityAt: link.createdDate }];
+        } else { status = 404; }
+        const body = url.pathname.startsWith("/trpc/")
+          ? (status === 200 ? { result: { data } } : { error: { message: "fixture", code: -32603, data: { httpStatus: status } } })
+          : data;
+        await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
       });
       await page.goto(baseUrl);
       if (!options.empty && !options.invalidMetadata) await page.locator("#curius-workspace:not([hidden])").waitFor();
@@ -143,7 +162,10 @@ test("center search is paginated, clears to recents, and changes profile locally
     assert.equal(await page.locator("h1").innerText(), "Sam’s reading desk");
     await search.fill("absent title");
     await page.getByText("No archived pages match this search.").waitFor();
-    assert.ok(requests.some((request) => request.url.includes("/users/3/links?")));
+    assert.ok(requests.some((request) => {
+      const url = new URL(request.url);
+      return url.pathname === "/trpc/bookmark.listByHandle" && trpcCall(url).input.userId === "3";
+    }));
   } finally { await page.close(); }
 });
 

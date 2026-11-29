@@ -15,6 +15,7 @@ SCHEMA_VERSION = 1
 SNAPSHOT_VERSION = 1
 SOURCE = "https://curius.app"
 PAGE_SIZE = 30
+MAX_PAGE_SIZE = 100
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 DATABASE_TIMEOUT_SECONDS = 10
 
@@ -36,6 +37,19 @@ class ArchiveError(Exception):
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
         self.status = status
+
+
+# A bookmark row has notes when its owner annotated it: a captured tRPC bookmark (`upstream`)
+# carries only the owner's notes and highlights; a REST-era link carries everyone's, by userId.
+_OWNER_ANNOTATED = """EXISTS(SELECT 1 FROM json_each(payload,'$.{key}') item WHERE CASE WHEN item.type='object'
+    THEN coalesce(json_extract(item.value,'$.userId'),json_extract(item.value,'$.user.id')) END = user_id)"""
+_HAS_OWNER_NOTES = " OR ".join([
+    "json_type(payload,'$.upstream.note')='text'",
+    "json_array_length(payload,'$.upstream.notes')>0",
+    "json_array_length(payload,'$.upstream.highlights')>0",
+    _OWNER_ANNOTATED.format(key="comments"),
+    _OWNER_ANNOTATED.format(key="highlights"),
+])
 
 
 def _require(condition: bool, message: str) -> None:
@@ -205,19 +219,23 @@ class Archive:
                 "SELECT payload FROM users WHERE snapshot=? ORDER BY id", (snapshot,))]
 
     def shelf(self, user_id: int, page: int = 0, query: str = "", favorited: bool = False,
-              to_read: bool = False) -> list[dict[str, Any]]:
-        _require(type(page) is int and 0 <= page <= MAX_SAFE_INTEGER // PAGE_SIZE, "Invalid page.")
+              to_read: bool = False, notes: bool = False, limit: int = PAGE_SIZE,
+              include_to_read: bool = True) -> list[dict[str, Any]]:
+        _require(type(limit) is int and 1 <= limit <= MAX_PAGE_SIZE, "Invalid page size.")
+        _require(type(page) is int and 0 <= page <= MAX_SAFE_INTEGER // limit, "Invalid page.")
         _require(isinstance(query, str), "Search query must be a string.")
-        _require(type(favorited) is bool and type(to_read) is bool, "Filters must be boolean.")
+        _require(all(type(flag) is bool for flag in (favorited, to_read, notes, include_to_read)),
+                 "Filters must be boolean.")
         with self._read() as (connection, snapshot):
             self._user(connection, snapshot, user_id)
-            rows = connection.execute("""SELECT payload FROM bookmarks WHERE snapshot=? AND user_id=?
-                AND (?=0 OR favorite=1) AND (?=0 OR to_read=1)
+            rows = connection.execute(f"""SELECT payload FROM bookmarks WHERE snapshot=? AND user_id=?
+                AND (?=0 OR favorite=1) AND (?=0 OR to_read=1) AND (?=1 OR to_read=0)
+                AND (?=0 OR {_HAS_OWNER_NOTES})
                 AND instr(lower(coalesce(json_extract(payload,'$.title'),'') || ' ' ||
                     coalesce(json_extract(payload,'$.link'),'') || ' ' ||
                     coalesce(json_extract(payload,'$.snippet'),'')),lower(?))>0
                 ORDER BY saved_at DESC,id DESC LIMIT ? OFFSET ?""",
-                (snapshot, user_id, favorited, to_read, query.strip(), PAGE_SIZE, page * PAGE_SIZE))
+                (snapshot, user_id, favorited, to_read, include_to_read, notes, query.strip(), limit, page * limit))
             return [json.loads(row["payload"]) for row in rows]
 
     def get_link(self, user_id: int, link_id: int) -> dict[str, Any]:
@@ -230,21 +248,14 @@ class Archive:
                 raise ArchiveError(404, "Link is not captured for this user.")
             return json.loads(row["payload"])
 
-    def latest_following(self, user_id: int) -> dict[str, Any]:
+    def following_activity(self, user_id: int, limit: int) -> list[dict[str, Any]]:
+        """Return the newest captured saves by people the user explicitly follows, several per person."""
+        _require(type(limit) is int and 1 <= limit <= MAX_PAGE_SIZE, "Invalid activity limit.")
         with self._read() as (connection, snapshot):
             self._user(connection, snapshot, user_id)
-            rows = connection.execute("""WITH ranked AS (
-                SELECT b.*, row_number() OVER(PARTITION BY b.user_id ORDER BY b.saved_at DESC,b.id DESC) AS rank
-                FROM bookmarks b JOIN follows f ON f.snapshot=b.snapshot AND f.follow_id=b.user_id
-                WHERE f.snapshot=? AND f.user_id=?)
-                SELECT r.payload AS link,u.payload AS person FROM ranked r
-                JOIN users u ON u.snapshot=r.snapshot AND u.id=r.user_id WHERE r.rank=1
-                ORDER BY r.saved_at DESC,r.user_id,r.id DESC""", (snapshot, user_id))
-            return {"users": [{"user": json.loads(row["person"]), "link": json.loads(row["link"])} for row in rows]}
-
-    def group_links(self) -> dict[str, Any]:
-        with self._read() as (connection, snapshot):
-            people = connection.execute("SELECT id,payload FROM users WHERE snapshot=? ORDER BY id", (snapshot,)).fetchall()
-            return {"users": [{"user": json.loads(user["payload"]), "links": [json.loads(row["payload"])
-                for row in connection.execute("SELECT payload FROM bookmarks WHERE snapshot=? AND user_id=? ORDER BY saved_at DESC,id DESC",
-                                               (snapshot, user["id"]))]} for user in people]}
+            rows = connection.execute("""SELECT b.payload AS link,u.payload AS person FROM follows f
+                JOIN bookmarks b ON b.snapshot=f.snapshot AND b.user_id=f.follow_id
+                JOIN users u ON u.snapshot=f.snapshot AND u.id=f.follow_id
+                WHERE f.snapshot=? AND f.user_id=?
+                ORDER BY b.saved_at DESC,b.user_id,b.id DESC LIMIT ?""", (snapshot, user_id, limit))
+            return [{"user": json.loads(row["person"]), "link": json.loads(row["link"])} for row in rows]

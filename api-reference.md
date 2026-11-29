@@ -1,616 +1,199 @@
 # Curius API Documentation
 
-Base URL: `https://curius.app/api`
+Base URL: `https://curius.app/trpc`
 
-Evidence note (2026-11-23): treat this as a working reference, not a verified
-server specification. The live website bundle includes closely matching API
-documentation. Descriptions of ranking, storage, ML, and Typesense are
-documentation claims unless corroborated by runtime evidence; no server source
-was obtained. Read the [live HTTP findings](docs/research/live-api.md),
-[website client contracts](docs/research/website-contracts.md), and
-[investigation status](docs/research/README.md) for verified behavior and gaps.
-In particular, missing authentication returned HTTP **400** in the public probes,
-unset bookmark flags can be **null**, and `followingLinks` is not a complete
-enumeration of followed users.
+Evidence note (2026-11-29): Curius replaced its REST API (`/api/*`) with
+[tRPC](https://trpc.io). This reference is reverse-engineered from the call sites in
+the 0.3.2 extension (`dark-theme/upstream/`) and the live website bundle, plus
+anonymous live requests on 2026-11-29. No server source or schema was obtained.
+Input shapes marked *inferred* come from a call site whose arguments were not
+fully visible. Response shapes are listed only where a live request returned
+them. The research notes in [docs/research](docs/research/README.md) describe
+the retired REST API and are kept as history.
+
+## Calling convention
+
+tRPC over HTTP, no transformer (plain JSON, not superjson).
+
+- **Query:** `GET /trpc/<procedure>?input=<URL-encoded JSON>`. Leave out `input`
+  for procedures that take none.
+- **Mutation:** `POST /trpc/<procedure>`, `Content-Type: application/json`, the
+  JSON input as the body. A GET to a mutation answers **405** `METHOD_NOT_SUPPORTED`.
+- **Batching:** `GET /trpc/a,b?batch=1&input={"0":<inputA>,"1":<inputB>}` answers
+  a JSON array of envelopes.
+- **Success:** `{"result":{"data": <value>}}`, where `<value>` can be `null`.
+- **Error:** `{"error":{"message", "code", "data":{"code", "httpStatus", "path", "requestId"}}}`,
+  with the HTTP status set to `httpStatus`. Seen: 400 `BAD_REQUEST` (input
+  validation, with a JSON-encoded list of issues in `message`), 401 `UNAUTHORIZED`,
+  404 `NOT_FOUND`, 405 `METHOD_NOT_SUPPORTED`.
+- CORS preflight allows credentials and `GET,HEAD,PUT,POST,DELETE,PATCH,QUERY`.
+
+### Identifiers
+
+User IDs are **strings** (`"2279"`), and inputs reject numbers (`userId: 2279` →
+400). Link, bookmark, tag, highlight and comment IDs are **numbers**.
 
 ## Authentication
 
-Most read endpoints are public. Authenticated endpoints require a JWT token in the `Authorization` header:
-
 ```
-Authorization: Bearer <token>
+Authorization: Bearer <jwt>
 ```
 
-Obtain a token via the signup or login endpoints.
+The extension reads the token from the host-only `jwt` cookie on `curius.app` and
+stores it as `jwt` in `chrome.storage.local`. Sign-in itself is not tRPC: the
+website uses a Better Auth client under `/api/auth` (for example
+`/api/auth/get-session`), which is not documented here.
 
----
+The **Auth** column below means a call without a token answered 401. "no" means
+it answered 200 without one, and "—" means it was not probed (every mutation
+answered or is expected to answer 401).
 
-## Auth
+## Retired REST API
 
-### POST /signup
-Sign up with Google OAuth.
-- **Body:** `{ googleResponse: { token }, groupSlug? }`
-- **Response:** `{ jwt, user }`
-
-### POST /signup/email
-Sign up with email/password.
-- **Body:** `{ firstName, lastName, email, password, groupSlug? }`
-- **Response:** `{ jwt, user }`
-
-### POST /login
-Log in with Google OAuth.
-- **Body:** `{ googleResponse: { token } }`
-- **Response:** `{ jwt, user }`
-
-### POST /login/email
-Log in with email/password.
-- **Body:** `{ email, password }`
-- **Response:** `{ jwt, user }`
-
-### POST /reset-password
-Reset a user's password.
-- **Body:** `{ token, password }`
-- **Response:** `{ message }`
-
-### GET /reset-password/verify
-Verify a password reset token.
-- **Query:** `?token=<reset_token>`
-- **Response:** `{ userLink }`
+Most `/api/*` paths now answer 404 (`{"error":"Not found: /api/…"}`), including
+`/api/users/:userLink`, `/api/users/:uid/links`, `/api/links/:id`, `/api/groupLinks`
+and `/api/health`. A few answer **200 with empty stubs**, probably so older
+extensions keep working: `/api/users/all` → `{"users":[]}`,
+`/api/users/:uid/followingLinks` → `{"users":[]}`, `/api/user/topics` →
+`{"topics":[]}`, `/api/trails/:uid` → `{"trails":[]}`, `/api/user` →
+`{"error":"Not logged in"}`. Do not read these stubs as data.
 
 ---
 
 ## Users
 
-### GET /user
-Get the authenticated user's profile. **Auth required.**
-- **Response:** `{ user }` — FullUser with `followingUsers` array
+| Procedure | Kind | Auth | Input |
+|---|---|---|---|
+| `user.me` | query | yes | none |
+| `user.getByHandle` | query | no | `{ handle }` |
+| `user.listAll` | query | no | none |
+| `user.following` | query | no | `{ userId }` |
+| `user.getFollowingActivity` | query | no | `{ userId, limit }` (clients send 50) |
+| `user.suggestedFollows` | query | yes | none |
+| `user.update` | mutation | — | partial profile, e.g. `{ websiteUrl }`, `{ twitterHandle }` (*inferred*) |
+| `user.follow` / `user.unfollow` | mutation | yes | `{ userId }` |
 
-### GET /users/:userLink
-Get a user's public profile by their userLink (username).
-- **Param:** `:userLink` — the user's username slug
-- **Response:** `{ user }` — FullUser with `followingUsers` array
+- `user.me` → `{ id, name, handle }`. The extension splits `name` at the first
+  space into `firstName` / `lastName`.
+- `user.getByHandle` → `{ id, name, image, handle, bio, twitterHandle, websiteUrl,
+  githubHandle, createdAt, bookmarkCount, followerCount, followingCount, isFollowing }`,
+  or `null` for an unknown handle (HTTP 200, not 404). `bookmarkCount` counts
+  every bookmark, including to-read ones that the unfiltered
+  `bookmark.listByHandle` leaves out (see below).
+- `user.listAll` and `user.following` → `[{ id, name, handle, updatedAt }]`.
+  `user.listAll` returned about 6,850 users.
+- `user.getFollowingActivity` → `[{ user, link: { id, title, url }, note, notes,
+  createdAt, activityAt }]`, several saves per person, newest first.
 
-### GET /users/all
-Get all users.
-- **Response:** `{ users }` — array of User objects
+## Bookmarks
 
-### PUT /user/profile
-Update the authenticated user's profile. **Auth required.**
-- **Body:** `{ firstName?, lastName?, userLink? }` — at least one field required. `userLink` must be alphanumeric with hyphens only.
-- **Response:** `{ success, user }`
+| Procedure | Kind | Auth | Input |
+|---|---|---|---|
+| `bookmark.listByHandle` | query | no | `{ userId, page?, limit?, filter?, query?, topicSlug? }` |
+| `bookmark.listAllForSearch` | query | no | `{ userId }` |
+| `bookmark.list` | query | yes | `{ filter?, limit? }` (extension: `{ filter: "toRead", limit: 100 }`) |
+| `bookmark.networkFeed` | query | yes | `{ page, handle? }` |
+| `bookmark.getByLink` | query | no | `{ linkId, handle? }` |
+| `bookmark.getByUrl` | query | yes | `{ url, linkId? }` |
+| `bookmark.findByTitle` | query | yes | `{ url, title, userIds }` |
+| `bookmark.topicLibrary` | query | no | `{ slug }` |
+| `bookmark.create` | mutation | — | `{ url, title, snippet, fullText }` |
+| `bookmark.saveByLink` | mutation | — | `{ linkId }` |
+| `bookmark.update` | mutation | — | `{ id, isFavorite?, isToRead? }` (bookmark ID) |
+| `bookmark.updateByLink` | mutation | — | `{ linkId, title }` |
+| `bookmark.delete` | mutation | — | `{ id }` (bookmark ID) |
+| `bookmark.deleteByLink` | mutation | — | `{ linkId }` (*inferred*) |
 
-### PUT /user/websites
-Update the authenticated user's linked websites. **Auth required.**
-- **Body:** `{ twitter, website }`
-- **Response:** `{ success }`
+`bookmark.listByHandle` is the bookshelf:
 
----
+- `limit` defaults to **50** and must be **≤ 100**; a larger value answers 400.
+- `page` is zero-based. Pages did not overlap, and a page past the end returns
+  `bookmarks: []`.
+- `filter` is `"favorites"`, `"toRead"` or `"notes"`. Every row returned for
+  `favorites` and `toRead` had the matching flag set.
+- **Without a filter, to-read bookmarks are left out.** For one profile the
+  unfiltered listing returned 127 rows and `filter: "toRead"` returned 94 others,
+  with no overlap. Together they make the profile's `bookmarkCount` of 221. A
+  complete export needs both passes.
+- `query` searches the title, URL and snippet.
+- Response: `{ bookmarks: [Bookmark], nextCursor? }`. `nextCursor` is a string
+  (`"<createdAt>|<id>"`) present while more pages exist. A string `cursor` input
+  is accepted, and clients page with `page`.
+- Rows on page 0 were not in strict `createdAt` order.
 
-## Social / Following
+```
+Bookmark = { id, note, isPinned, isFavorite, isToRead, createdAt,
+             link: { id, url, title, snippet },
+             tags: [{ id, name, slug }], notes: [...], highlights: [...] }
+```
 
-### GET /user/followers
-Get users who follow the authenticated user. **Auth required.**
-- **Response:** `{ followers }` — array of User objects
+- `bookmark.listAllForSearch` → `[{ id, title, url, snippet }]` (link IDs), every
+  saved link in one response.
+- `bookmark.getByLink` → `{ link: { id, url, title, snippet, createdAt, updatedAt },
+  bookmark, owner, highlights, notes, mentions }`.
 
-### GET /user/following
-Get users the authenticated user follows. **Auth required.**
-- **Response:** `{ following }` — array of User objects
+## Tags
 
-### POST /user/following
-Follow a user. **Auth required.**
-- **Body:** `{ toUid }` — user ID to follow (number)
-- **Response:** `{ success }`
-
-### DELETE /user/following/:toUid
-Unfollow a user. **Auth required.**
-- **Param:** `:toUid` — user ID to unfollow
-- **Response:** `{ success }`
-
-### GET /users/:uid/followingLinks
-Get the most recent link from each person a user follows, sorted by most recently saved.
-- **Param:** `:uid` — user ID
-- **Response:** `{ users }` — array of `{ user: User, link: Link }`
-
-### GET /users/:uid/followingReads
-Get the most recent read from each person a user follows.
-- **Param:** `:uid` — user ID
-- **Response:** `{ users }` — array of `{ user: User, link: Link }`
-
-### GET /users/:uid/followingHighlights
-Get the most recent highlight from each person a user follows.
-- **Param:** `:uid` — user ID
-- **Response:** `{ users }` — array of `{ highlight: Highlight, user: User, link: Link }`
-
-### GET /users/:uid/suggestedFollows
-Get suggested users to follow, ranked by mutual connections and recency.
-- **Param:** `:uid` — user ID
-- **Response:** `{ users }` — array of `{ user: User, link: Link, score }`
-
-### GET /recommendedUsers
-Get recommended users for the authenticated user (within 2 degrees, active in last 30 days). **Auth required.**
-- **Response:** `{ recommendedUsers }` — array of FullUser objects
-
----
-
-## Links (Bookmarks)
-
-### GET /users/:uid/links
-Get a user's bookmarks (bookshelf view).
-- **Param:** `:uid` — user ID
-- **Query:** `?page=0&query=&favorited=0&toRead=0&topicSlug=&trailHash=&includeFollowing=`
-- **Response:** `{ userSaved }` — array of Link objects
-
-### GET /links
-Get links with filtering. Same as above, used for trail and topic views.
-- **Query:** `?page=0&query=&favorited=0&toRead=0&topicSlug=&trailHash=`
-- **Response:** `{ userSaved }` — array of Link objects
-
-### GET /links/all
-Get all links across the network, paginated.
-- **Query:** `?page=0&topicSlug=`
-- **Response:** `{ library }` — array of links with `users`, `comments`, `highlights`
-
-### GET /linkview/:id
-Get a single link's detail view. Includes network interactions if authenticated.
-- **Param:** `:id` — link ID
-- **Response:** `{ link }` — LinkView with network users, comments, highlights. If authenticated and user has saved the link: `{ link, fullLink }`.
-
-### GET /links/:id/user/:userLink
-Get a specific link saved by a specific user.
-- **Param:** `:id` — link ID, `:userLink` — user's username slug
-- **Response:** `{ link }` — FullLink object
-
-### POST /links
-Save a new link. **Auth required.**
-- **Body:** `{ link: { title, link, snippet }, highlight?: { highlightText, leftContext, rightContext, rawHighlight } }`
-- **Response:** `{ link }` — FullLink object
-
-### POST /links/:id
-Save an existing link to the user's bookshelf. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ toRead }` — boolean, whether to add to reading queue
-- **Response:** `{ success }`
-
-### GET /links/:id
-Get a link by ID. **Auth required.**
-- **Param:** `:id` — link ID
-- **Response:** `{ link }` — FullLink object
-
-### DELETE /links/:id
-Delete a link from the user's bookshelf. **Auth required.**
-- **Param:** `:id` — link ID
-- **Response:** `{ success }`
-
-### POST /links/:id/title
-Rename a link. **Auth required.** Only the original creator or admins can rename.
-- **Param:** `:id` — link ID
-- **Body:** `{ title }` — new title string
-- **Response:** `{ link }` — updated FullLink
-
-### POST /links/:id/favorite
-Set favorite status on a link. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ favorite }` — boolean (true or false)
-- **Response:** `{ success }`
-
-### POST /links/:id/rating
-Rate a link. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ rating }` — integer 0–5
-- **Response:** `{ success }`
-
-### POST /links/:id/classify
-Auto-classify a link's topic using ML. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ doc }` — document text to classify
-- **Response:** `{ link, suggestions }` — FullLink and array of up to 3 suggested topic strings
-
-### GET /links/:id/related
-Get related links.
-- **Param:** `:id` — link ID
-- **Response:** `{ links }` — array of Link objects
-
-### POST /links/url
-Look up a link by its URL (canonicalized). **Auth required.**
-- **Body:** `{ url }` — the URL string
-- **Response:** `{ link }` — FullLink if found, or `{}` if not
-
-### POST /links/url/network
-Look up a link by URL and return all network interactions. **Auth required.**
-- **Body:** `{ url }` — the URL string
-- **Response:** `{ networkInfo }` — link with `users`, `highlights`, `trail`, and metadata. Or `{}` if not found.
-
-### GET /favorites
-Get the authenticated user's network's favorite links. **Auth required.**
-- **Response:** `{ favorites }` — array of links with `users`, `comments`, `highlights`
-
----
+| Procedure | Kind | Auth | Input |
+|---|---|---|---|
+| `tag.list` | query | yes | none, → `[{ id, name, slug }]` |
+| `tag.listByHandle` | query | no | `{ userId }` |
+| `tag.create` | mutation | — | `{ name }` |
+| `tag.update` | mutation | — | *inferred*: `{ id, name }` |
+| `tag.addToBookmark` / `tag.removeFromBookmark` | mutation | — | `{ tagId, bookmarkId }` |
 
 ## Highlights
 
-### GET /links/:id/highlights
-Get highlights for a link. **Auth required.**
-- **Param:** `:id` — link ID
-- **Response:** `{ highlights }` — array of FullHighlight objects (with comment, mentions, user)
-
-### POST /links/:id/highlights
-Add a highlight to a link. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ highlight: { highlightText, leftContext, rightContext, rawHighlight, position } }`
-- **Response:** `{ success }`
-
-### DELETE /links/:id/highlights
-Delete a highlight from a link. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ highlightText }` — the exact highlight text to remove
-- **Response:** `{ success }`
-
-### GET /snippets
-Get recent highlights across the network.
-- **Query:** `?page=0&topicSlug=&uid=`
-- **Response:** `{ highlights }` — array of highlights with `user` and `link` attached
-
-### PUT /highlight/:id/verify
-Verify a highlight (admin only). **Auth required.**
-- **Param:** `:id` — highlight ID
-- **Body:** `{ verify }` — boolean
-- **Response:** `{ success }`
-
-### POST /links/randomHighlight
-Get a random highlight from a user.
-- **Body:** `{ uid }` — user ID
-- **Response:** `{ highlightId, link }` — or `{}` if user has too few highlights
-
----
-
-## Comments & Mentions
-
-### POST /links/:id/comment
-Add a comment on a link. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ commentText }` — comment string
-- **Query:** `?trailHash=` (optional, to scope comment to a trail)
-- **Response:** `{ success }`
-
-### PUT /links/:id/comment
-Upsert a comment on a link (create or update). **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ commentText }` — comment string
-- **Response:** `{ success }`
-
-### PUT /links/:id/highlight/comment
-Upsert a comment on a highlight. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ commentText, highlightId }` — comment string and highlight ID
-- **Response:** `{ success }`
-
-### POST /comments
-Reply to a comment. **Auth required.**
-- **Body:** `{ commentId, replyText }` — parent comment ID and reply string
-- **Response:** `{ success }`
-
-### PUT /comments
-Edit a comment. **Auth required.**
-- **Body:** `{ commentId, commentText }` — comment ID and new text
-- **Response:** `{ success }`
-
-### DELETE /comments
-Delete a comment. **Auth required.**
-- **Body:** `{ commentId }` — comment ID to delete
-- **Response:** `{ success }`
-
-### POST /links/:id/mention
-Mention a user on a link. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ toUid, comment, highlight, link }` — user ID to mention and context objects
-- **Response:** `{ success }`
-
-### PUT /links/:id/mention
-Upsert mentions on a link (replace all mentions). **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ toUids, comment, highlight, link }` — array of user IDs and context objects
-- **Response:** `{ success }`
-
----
-
-## Topics
-
-### GET /user/topics
-Get topics for a user.
-- **Query:** `?uid=` (optional, defaults to authenticated user)
-- **Response:** `{ topics }` — array of Topic objects
-
-### GET /topics
-Get popular topic suggestions (topics with >3 saves, max 10).
-- **Response:** `{ topics }` — array of Topic objects
-
-### POST /user/topics
-Create a new topic. **Auth required.**
-- **Body:** `{ topic: { topic } }` — where `topic` is the topic name string
-- **Response:** `{ topic }` — the created Topic object
-
-### DELETE /user/topics
-Delete a topic. **Auth required.**
-- **Body:** `{ topic: { topic } }` — where `topic` is the topic name string
-- **Response:** `{ success }`
-
-### PUT /user/topic
-Rename a topic. **Auth required.**
-- **Body:** `{ topic: { id }, topicName }` — topic ID and new name string
-- **Response:** `{ topic }` — the renamed Topic object
-
-### GET /links/:id/topics
-Get topics for a link. **Auth required.**
-- **Param:** `:id` — link ID
-- **Response:** `{ topics }` — array of Topic objects
-
-### POST /links/:id/topics
-Add a topic to a link. Creates the topic if it doesn't exist. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ topic: { topic } }` — where `topic` is the topic name string
-- **Response:** `{ link }` — updated FullLink
-
-### PUT /links/:id/topics
-Upsert topics on a link (replace all topics). **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ topics }` — array of topic strings
-- **Response:** `{ success }`
-
-### DELETE /links/:id/topics
-Remove a topic from a link. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ topic: { topic } }` — where `topic` is the topic name string
-- **Response:** `{ link }` — updated FullLink
-
----
-
-## Trails
-
-### GET /trails/:uid
-Get trails for a user.
-- **Param:** `:uid` — user ID
-- **Response:** `{ trails }` — array of Trail objects, each with a `users` array of members
-
-### GET /trails/:userLink/links
-Get trail links for a user by userLink.
-- **Param:** `:userLink` — user's username slug
-- **Response:** `{ trailLinks }` — array of `{ trail: Trail, links: Link[] }`
-
-### GET /gettrail/:hash
-Get a trail by its hash.
-- **Param:** `:hash` — trail hash string
-- **Response:** `{ trail }` — Trail object with `users` array of members
-
-### POST /trails
-Create a trail. **Auth required.**
-- **Body:** `{ name, uids }` — trail name and optional array of member user IDs
-- **Response:** `{ trail }` — the created Trail object
-
-### PUT /trails/edit
-Edit a trail. Must be a member. **Auth required.**
-- **Body:** `{ hash, trailName?, description?, colorHex?, emojiUnicode?, flipped?, uids? }` — `hash` is required. Pass `uids` to add members, or other fields to edit metadata.
-- **Response:** `{ trail }` — updated Trail with `users` array
-
-### PUT /trails/delete
-Delete a trail. Must be the owner. **Auth required.**
-- **Body:** `{ hash }` — trail hash string
-- **Response:** (empty)
-
-### POST /links/:id/trails
-Add a link to a trail. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ trailHash }` — trail hash string
-- **Response:** `{ link }` — updated FullLink
-
-### DELETE /links/:id/trails
-Remove a link from a trail. **Auth required.**
-- **Param:** `:id` — link ID
-- **Body:** `{ trailHash }` — trail hash string
-- **Response:** `{ link }` — updated FullLink
-
----
-
-## Library & Groups
-
-### GET /library
-Get the public library feed. Supports optional auth for personalized results.
-- **Query:** `?page=0&groupSlug=&explore=&user=`
-- **Response:** `{ library }` — array of links, each with `users`, `comments`, `highlights`
-
-### GET /library/:topic
-Get links for a specific topic in the library.
-- **Param:** `:topic` — topic slug
-- **Response:** `{ library }` — array of links with `users`, `comments`, `highlights`
-
-### GET /groups
-Get groups. Returns all groups by default, or filter by user/slug.
-- **Query:** `?uid=` (get groups for a user) or `?groupSlug=` (get a specific group)
-- **Response:** `{ groups }` — array of Group objects. Or `{ group }` if queried by slug.
-
-### POST /groups
-Create a group. **Auth required.**
-- **Body:** `{ name, uids }` — group name and array of member user IDs
-- **Response:** `{ group }` — the created Group object
-
-### GET /groupLinks
-Get links from group members or your network.
-- **Query:** `?user=&groupSlug=&overview=&randomHighlight=`
-- **Response:** `{ users }` — array of `{ user: User, links: Link[] }`, optionally with `randomHighlight`
-- **Scope caveat (verified 2026-11-23):** public `groupLinks?user=<userLink>` results were not limited to that user's followed people. Do not rely on `user` to scope this response. The workspace intersects returned user IDs with `/users/:uid/followingLinks` and retains that endpoint's latest saves when history is unavailable.
-
-### PUT /user/group
-Add a user to a group. **Auth required.**
-- **Body:** `{ uid, groupId }` — user ID and group ID (numbers)
-- **Response:** `{ success }`
-
-### DELETE /user/group
-Remove a user from a group. **Auth required.**
-- **Body:** `{ uid, groupId }` — user ID and group ID (numbers)
-- **Response:** `{ success }`
-
----
-
-## Search
-
-### GET /search
-Search links across the network by text query or domain.
-- **Query:** `?query=<search_text>` or `?domain=<domain_name>`
-- **Response:** `{ links }` — array of links with `users`, `comments`, `highlights`
-
-### GET /users/:uid/searchLinks
-Get all of a user's links (up to 10,000) for client-side search.
-- **Param:** `:uid` — user ID
-- **Response:** `{ links }` — array of Link objects
-
-### GET /passageSearch
-Full-text passage search across all links using Typesense.
-- **Query:** `?query=<search_text>`
-- **Response:** `{ links }` — array of links with highlighted `title` and `snippet` matches, plus `users`
-
-### GET /passageSearch/:uid
-Passage-level semantic search scoped to a single user's links.
-- **Param:** `:uid` — user ID
-- **Query:** `?query=<search_text>`
-- **Response:** `{ links }` — array of links with `snippets` (matching passages)
-
----
-
-## Activity & Notifications
-
-### GET /activity
-Get the authenticated user's notification feed (saves, mentions, replies, new followers). **Auth required.**
-- **Response:** `{ activity }` — array of activity items (up to 50), sorted by date. Each item has a `type`: save, mention, reply, or newfollower.
-
-### PUT /user/notifications/update
-Mark notifications as read (sets last-checked timestamp to now). **Auth required.**
-- **Response:** `{ success }`
-
-### GET /links/activity
-Get global link activity — all users with their recent links.
-- **Response:** array of `{ user: User, links: Link[] }`
-
----
-
-## Stats (Admin)
-
-### GET /stats
-Get platform-wide stats. Admin only.
-- **Response:** `{ stats }` — includes user counts, link counts, growth metrics, retention cohorts, top domains/topics/links/users.
-
----
-
-## Wrapped (Year in Review)
-
-### GET /wrapped2022Links/:uid
-Get a user's top links for the 2022 wrapped feature.
-- **Param:** `:uid` — user ID
-- **Response:** wrapped link data
-
-### GET /wrapped2022Friends/:uid
-Get a user's friend activity for the 2022 wrapped feature.
-- **Param:** `:uid` — user ID
-- **Response:** wrapped friend data
-
----
-
-## Health Check
-
-### GET /health
-Returns service status and timestamp.
-- **Response:** `{ status: "ok", timestamp }` or `503` with `{ status: "error", message, timestamp }` if database is unreachable.
-
----
-
-## Data Models
-
-### User
-| Field | Type | Description |
-|-------|------|-------------|
-| id | number | Unique ID |
-| firstName | string | First name |
-| lastName | string | Last name |
-| userLink | string | Username / URL slug |
-| lastOnline | string | Last online timestamp |
-
-### FullUser (extends User)
-Additional fields: `major`, `interests`, `expertise`, `school`, `github`, `website`, `twitter`, `createdDate`, `modifiedDate`, `views`, `numFollowers`, `followed`, `followingMe`.
-
-### Link
-| Field | Type | Description |
-|-------|------|-------------|
-| id | number | Unique ID |
-| link | string | URL |
-| title | string | Title |
-| snippet | string | Description / excerpt |
-| favorite | boolean or null | Favorited; import preserves unset values |
-| rating | number | User rating (0–5) |
-| toRead | boolean or null | In reading queue; null observed on public shelves |
-| createdBy | number | User ID of creator |
-| createdDate | string | Created timestamp |
-| metadata | object | Crawled metadata |
-| readCount | number | Number of reads |
-
-### FullLink (extends Link)
-Additional fields: `topics` (Topic[]), `highlights` (Highlight[]), `comments` (Comment[]), `mentions` (Mention[]).
-
-### Topic
-| Field | Type | Description |
-|-------|------|-------------|
-| id | number | Unique ID |
-| userId | number | Owner user ID |
-| topic | string | Topic name |
-| slug | string | URL slug |
-| public | boolean | Publicly visible |
-| numSaved | number | Links saved to topic |
-
-### Highlight
-| Field | Type | Description |
-|-------|------|-------------|
-| id | number | Unique ID |
-| userId | number | Owner user ID |
-| linkId | number | Associated link ID |
-| highlight | string | Highlighted text |
-| position | number or object | Position in document; shipped PDF client passes geometry objects (runtime persistence unverified) |
-| leftContext | string | Text before highlight |
-| rightContext | string | Text after highlight |
-
-### FullHighlight (extends Highlight)
-Additional fields: `comment` (string), `mentions` (Mention[]), `user` (User).
-
-### Trail
-| Field | Type | Description |
-|-------|------|-------------|
-| id | number | Unique ID |
-| trailName | string | Trail name |
-| ownerId | number | Owner user ID |
-| description | string | Description |
-| hash | string | Unique hash |
-| slug | string | URL slug |
-| colorHex | string | Display color |
-| emojiUnicode | string | Display emoji |
-
-### Comment
-| Field | Type | Description |
-|-------|------|-------------|
-| id | number | Unique ID |
-| userId | number | Author user ID |
-| parentId | number | Parent comment ID (for replies) |
-| text | string | Comment text |
-| createdDate | string | Created timestamp |
-| replies | Comment[] | Nested replies (optional) |
-
-### Group
-| Field | Type | Description |
-|-------|------|-------------|
-| id | number | Unique ID |
-| name | string | Group name |
-| slug | string | URL slug |
-
-### Mention
-| Field | Type | Description |
-|-------|------|-------------|
-| fromUid | number | Mentioning user ID |
-| toUid | number | Mentioned user ID |
-| linkId | number | Link ID |
-| highlightId | number | Highlight ID (optional) |
-| createdDate | string | Created timestamp |
+| Procedure | Kind | Auth | Input |
+|---|---|---|---|
+| `highlight.listRecent` | query | no | `{ page }` |
+| `highlight.followingRecent` | query | yes | `{ limit? }` |
+| `highlight.networkByUrl` | query | yes | `{ url, requestedUserIds, linkId? }` |
+| `highlight.saveSnippet` | mutation | — | `{ url, snippet, ...highlight }` (*inferred*: the highlight object is spread in) |
+| `highlight.setFeatured` | mutation | — | `{ id, featured }` (admin) |
+| `highlight.delete` | mutation | — | `{ id }` |
+
+`highlight.listRecent` → `[{ id, userId, linkId, text, featured, createdAt, user,
+link: { id, url, title, snippet } }]`.
+
+## Comments and mentions
+
+| Procedure | Kind | Input |
+|---|---|---|
+| `comment.createPage` | mutation | page note. The extension passes its whole object, including `text` and `mentionedUserIds` (*inferred*) |
+| `comment.upsertForHighlight` | mutation | `{ highlightId, text, mentionedUserIds }` |
+| `comment.update` | mutation | `{ id, text, mentionedUserIds }` |
+| `comment.reply` | mutation | `{ parentId, text }` |
+| `comment.delete` | mutation | `{ id }` |
+| `mention.sync` | mutation | `{ linkId, userIds }` |
+
+## Search, trails, notifications, system
+
+| Procedure | Kind | Auth | Input |
+|---|---|---|---|
+| `search.links` | query | no | `{ query, limit? }` or `{ domain }` |
+| `trail.list` | query | no | none. Anonymous callers get `{ user: null, trails: [] }` |
+| `trail.get` | query | no | `{ hash }`. 404 `NOT_FOUND` when unknown |
+| `trail.forLink` | query | yes | `{ url }` |
+| `trail.forPage` | query | no | `{ hash, url }`, → `null` when there is no trail |
+| `trail.delete` | mutation | — | *inferred*: `{ hash }` |
+| `notification.list` | query | yes | none, → `{ notifications }` |
+| `notification.markAllRead` | mutation | — | none |
+| `system.extensionNotice` | query | no | none, → notice or `null` |
+| `stats.overview` | query | yes | none (admin) |
+
+`search.links` → `[{ id, url, title, snippet, createdAt, updatedAt, savers }]`.
+
+The extension marks trail mutations as read-only (`Trails are read-only`).
+
+## Tools in this repo
+
+- `explorer/` is an interactive console for every procedure above. Run
+  `npm run dev`, which proxies `/trpc` to curius.app.
+- `tools/probe_curius.py` records an anonymous contract probe (raw bodies plus a
+  value-free summary).
+- `owned/upstream.py` exports a public bookshelf through `user.getByHandle` and
+  `bookmark.listByHandle` (unfiltered, then `toRead`) into the owned-archive
+  snapshot format. `python3 -m owned serve` answers `bookmark.listByHandle` and
+  `user.getFollowingActivity` from that archive, so the shared workspace clients
+  work against it.

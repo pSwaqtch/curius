@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import sqlite3
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +12,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
 
+from . import trpc
 from .archive import Archive, ArchiveError
 
 LOGGER = logging.getLogger(__name__)
@@ -72,7 +72,7 @@ class ArchiveHandler(BaseHTTPRequestHandler):
         if self.headers.get("Sec-Fetch-Site") == "cross-site":
             raise ArchiveError(403, "Cross-site access is disabled.")
 
-    def _api(self, path: str, query: dict[str, list[str]]) -> Any:
+    def _api(self, path: str) -> Any:
         if path == "/api/health":
             return {"status": "ok", "mode": "local-archive"}
         if path == "/api/archive":
@@ -82,38 +82,37 @@ class ArchiveHandler(BaseHTTPRequestHandler):
             return self.archive.export_snapshot()
         if path == "/api/users/all":
             return {"users": self.archive.users()}
-        if path == "/api/groupLinks":
-            if query:
-                raise ArchiveError(400, "Local groupLinks accepts no filters.")
-            return self.archive.group_links()
-        match = re.fullmatch(r"/api/users/([1-9][0-9]*)/(links|followingLinks)", path)
-        if match:
-            uid, action = int(match[1]), match[2]
-            if action == "followingLinks":
-                return self.archive.latest_following(uid)
-            if set(query) - {"page", "query", "favorited", "toRead"} or any(len(v) != 1 for v in query.values()):
-                raise ArchiveError(400, "Unsupported or duplicate bookshelf parameter.")
-            page = query.get("page", ["0"])[0]
-            if not re.fullmatch(r"[0-9]{1,9}", page):
-                raise ArchiveError(400, "Page must be a nonnegative integer.")
-            for flag in ("favorited", "toRead"):
-                if query.get(flag, ["0"])[0] not in {"0", "1"}:
-                    raise ArchiveError(400, "Flags must be 0 or 1.")
-            return {"userSaved": self.archive.shelf(uid, page=int(page), query=query.get("query", [""])[0],
-                    favorited=query.get("favorited", ["0"])[0] == "1",
-                    to_read=query.get("toRead", ["0"])[0] == "1")}
         raise ArchiveError(404, "Archive route not found.")
+
+    @staticmethod
+    def _trpc_input(query: dict[str, list[str]]) -> str | None:
+        if set(query) - {"input"} or len(query.get("input", [""])) != 1:
+            raise ArchiveError(400, "Only a single input parameter is supported; batching is not.")
+        return query["input"][0] if "input" in query else None
+
+    def _error(self, status: int, message: str, path: str, trace: str) -> None:
+        if path.startswith(TRPC_PREFIX):
+            body = trpc.error_envelope(status, message, path[len(TRPC_PREFIX):], trace)
+        else:
+            body = {"error": message, "traceId": trace}
+        self._send(status, json.dumps(body).encode(), MIME_JSON, trace)
 
     def do_GET(self) -> None:
         trace = uuid4().hex
+        path = ""
         try:
-            self._check_origin()
             target = urlsplit(self.path)
+            path = unquote(target.path)
+            self._check_origin()
             if len(target.query) > MAX_QUERY_LENGTH:
                 raise ArchiveError(400, "Search query is too long.")
-            path = unquote(target.path)
+            if path.startswith(TRPC_PREFIX):
+                query = parse_qs(target.query, keep_blank_values=True)
+                result = trpc.call(self.archive, path[len(TRPC_PREFIX):], self._trpc_input(query))
+                self._send(200, json.dumps({"result": {"data": result}}, ensure_ascii=False).encode(), MIME_JSON, trace)
+                return
             if path.startswith("/api/"):
-                result = self._api(path, parse_qs(target.query, keep_blank_values=True))
+                result = self._api(path)
                 self._send(200, json.dumps(result, ensure_ascii=False).encode(), MIME_JSON, trace)
                 return
             assets = {"/": WEB / "index.html", "/app.mjs": WEB / "app.mjs", "/app.css": WEB / "app.css"}
@@ -123,18 +122,19 @@ class ArchiveHandler(BaseHTTPRequestHandler):
                 raise ArchiveError(404, "Asset not found.")
             self._send(200, resource.read_bytes(), MIME[resource.suffix], trace)
         except ArchiveError as error:
-            self._send(error.status, json.dumps({"error": str(error), "traceId": trace}).encode(), MIME_JSON, trace)
+            self._error(error.status, str(error), path, trace)
         except (OSError, sqlite3.Error, ValueError, KeyError):
             LOGGER.exception(json.dumps({"event": "archive_request_failed", "traceId": trace}))
-            self._send(500, json.dumps({"error": "Archive could not be read.", "traceId": trace}).encode(), MIME_JSON, trace)
+            self._error(500, "Archive could not be read.", path, trace)
 
     def _read_only(self) -> None:
-        self._send(405, b'{"error":"This archive API is read-only."}', MIME_JSON, uuid4().hex)
+        self._error(405, "This archive API is read-only.", urlsplit(self.path).path, uuid4().hex)
 
     do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _read_only
 
 
 MIME_JSON = "application/json; charset=utf-8"
+TRPC_PREFIX = "/trpc/"
 
 
 def make_server(archive: Archive, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:

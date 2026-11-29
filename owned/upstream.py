@@ -7,15 +7,20 @@ from http.client import HTTPException
 import json
 from typing import Any, Callable, Protocol
 from urllib.error import HTTPError, URLError
+import re
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 SOURCE = "https://curius.app"
-API_BASE = f"{SOURCE}/api"
+API_BASE = f"{SOURCE}/trpc"
 REQUEST_TIMEOUT_SECONDS = 15
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 DEFAULT_MAX_PAGES = 100
 MAX_EXPORT_PAGES = 1000
+PAGE_SIZE = 100  # bookmark.listByHandle rejects limit > 100.
+# The unfiltered listing omits to-read bookmarks; the toRead filter returns exactly those.
+# Observed 2026-11-29: 127 + 94 rows, disjoint, summing to the profile's bookmarkCount of 221.
+SHELF_PASSES: tuple[dict[str, str], ...] = ({}, {"filter": "toRead"})
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 SNAPSHOT_VERSION = 1
 
@@ -38,9 +43,9 @@ class Response(Protocol):
 
 
 class Fetch(Protocol):
-    """Fetch one API-relative path using a read-only transport."""
+    """Run one tRPC query procedure read-only and return its unwrapped `result.data`."""
 
-    def __call__(self, path: str) -> dict[str, Any]: ...
+    def __call__(self, procedure: str, input: dict[str, Any] | None = None) -> Any: ...
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -50,8 +55,11 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+_PROCEDURE = re.compile(r"[A-Za-z]+\.[A-Za-z]+")
+
+
 class CuriusClient:
-    """Fetch JSON only from the fixed upstream API with explicit time and byte limits."""
+    """Run tRPC queries only against the fixed upstream origin with explicit time and byte limits."""
 
     def __init__(self, token: str | None = None,
                  open_url: Callable[..., Response] | None = None) -> None:
@@ -60,15 +68,20 @@ class CuriusClient:
         self._token = token
         self._open = open_url or build_opener(_NoRedirect()).open
 
-    def __call__(self, path: str) -> dict[str, Any]:
-        if not isinstance(path, str) or not path.startswith("/") or path.startswith("//"):
-            raise UpstreamError("Expected an API-relative path.")
-        if any(character in path for character in ("\\", "\r", "\n")) or urlsplit(path).fragment:
-            raise UpstreamError("Invalid API-relative path.")
+    def __call__(self, procedure: str, input: dict[str, Any] | None = None) -> Any:
+        if not isinstance(procedure, str) or not _PROCEDURE.fullmatch(procedure):
+            raise UpstreamError("Expected a tRPC procedure name such as user.getByHandle.")
+        url = f"{API_BASE}/{procedure}"
+        if input is not None:
+            try:
+                encoded = json.dumps(input, allow_nan=False, separators=(",", ":"))
+            except (TypeError, ValueError) as error:
+                raise UpstreamError("tRPC input must be finite JSON.") from error
+            url += "?input=" + quote(encoded, safe="")
         headers = {"Accept": "application/json", "User-Agent": "curius-owned-snapshot/1"}
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
-        request = Request(API_BASE + path, headers=headers, method="GET")
+        request = Request(url, headers=headers, method="GET")
         try:
             response = self._open(request, timeout=REQUEST_TIMEOUT_SECONDS)
             try:
@@ -88,41 +101,64 @@ class CuriusClient:
             result = json.loads(payload, parse_constant=_reject_nonfinite)
         except (ValueError, UnicodeDecodeError, RecursionError) as error:
             raise UpstreamError("Curius returned invalid JSON.") from error
-        if not isinstance(result, dict):
-            raise UpstreamError("Curius returned an unexpected JSON envelope.")
-        return result
+        envelope = result.get("result") if isinstance(result, dict) else None
+        if not isinstance(envelope, dict) or "data" not in envelope:
+            raise UpstreamError("Curius returned an unexpected tRPC envelope.")
+        return envelope["data"]
 
 
-def _identity(value: Any) -> bool:
-    return type(value) is int and 0 < value <= MAX_SAFE_INTEGER
-
-
-def _user(value: Any) -> dict[str, Any]:
-    if (not isinstance(value, dict) or not _identity(value.get("id"))
-            or not isinstance(value.get("firstName"), str)
-            or not isinstance(value.get("userLink"), str) or not value["userLink"]
-            or (value.get("lastName") is not None and not isinstance(value["lastName"], str))):
-        raise UpstreamError("Curius returned an invalid public user profile.")
+def _identity(value: Any) -> int:
+    """Accept the string user IDs and numeric link IDs tRPC returns; the snapshot stores integers."""
+    if type(value) is str and value.isascii() and value.isdigit() and not value.startswith("0"):
+        value = int(value)
+    if type(value) is not int or not 0 < value <= MAX_SAFE_INTEGER:
+        raise ValueError("Invalid identity")
     return value
 
 
+def _user(value: Any) -> dict[str, Any]:
+    """Map a `user.getByHandle` profile to the snapshot's user record, keeping the raw profile."""
+    try:
+        if not isinstance(value, dict):
+            raise ValueError("Profile must be an object")
+        identity = _identity(value.get("id"))
+        name, handle = value.get("name"), value.get("handle")
+        if not isinstance(name, str) or not isinstance(handle, str) or not handle:
+            raise ValueError("Profile name and handle must be strings")
+    except ValueError as error:
+        raise UpstreamError("Curius returned an invalid public user profile.") from error
+    first, _, last = name.strip().partition(" ")
+    return {"id": identity, "firstName": first, "lastName": last.strip() or None,
+            "userLink": handle, "upstream": value}
+
+
 def _link(value: Any) -> dict[str, Any]:
-    if not isinstance(value, dict) or not _identity(value.get("id")) or not isinstance(value.get("title"), str):
+    """Map a `bookmark.listByHandle` row to the snapshot's link record, keeping the raw bookmark."""
+    link = value.get("link") if isinstance(value, dict) else None
+    if not isinstance(link, dict) or not isinstance(link.get("title"), str):
         raise UpstreamError("Curius returned an invalid bookshelf link.")
     try:
-        url = urlsplit(value.get("link", ""))
+        identity = _identity(link.get("id"))
+        _identity(value.get("id"))
+    except ValueError as error:
+        raise UpstreamError("Curius returned an invalid bookshelf link.") from error
+    try:
+        url = urlsplit(link.get("url", ""))
         valid_url = url.scheme in ("http", "https") and bool(url.hostname)
     except (TypeError, ValueError, AttributeError):
         valid_url = False
     if not valid_url:
         raise UpstreamError("Curius returned an invalid bookshelf URL.")
-    for key in ("favorite", "toRead"):
-        if key in value and value[key] is not None and type(value[key]) is not bool:
+    for key in ("isFavorite", "isToRead"):
+        if value.get(key) is not None and type(value[key]) is not bool:
             raise UpstreamError(f"Curius returned an invalid {key} flag.")
-    for key in ("snippet", "createdDate"):
-        if value.get(key) is not None and not isinstance(value[key], str):
-            raise UpstreamError(f"Curius returned invalid {key} metadata.")
-    return value
+    if link.get("snippet") is not None and not isinstance(link["snippet"], str):
+        raise UpstreamError("Curius returned invalid snippet metadata.")
+    if value.get("createdAt") is not None and not isinstance(value["createdAt"], str):
+        raise UpstreamError("Curius returned invalid createdAt metadata.")
+    return {"id": identity, "title": link["title"], "link": link["url"], "snippet": link.get("snippet"),
+            "favorite": value.get("isFavorite"), "toRead": value.get("isToRead"),
+            "createdDate": value.get("createdAt"), "upstream": value}
 
 
 def export_snapshot(handle: str, fetch: Fetch, *, max_pages: int = DEFAULT_MAX_PAGES,
@@ -130,6 +166,10 @@ def export_snapshot(handle: str, fetch: Fetch, *, max_pages: int = DEFAULT_MAX_P
     """Capture one public bookshelf, marking bounded and non-atomic coverage explicitly."""
     if not isinstance(handle, str) or not handle.strip():
         raise UpstreamError("A public Curius handle is required.")
+    try:
+        handle.strip().encode("utf-8")
+    except UnicodeError as error:
+        raise UpstreamError("Curius handle contains invalid Unicode.") from error
     if type(max_pages) is not int or not 1 <= max_pages <= MAX_EXPORT_PAGES:
         raise UpstreamError(f"max_pages must be between 1 and {MAX_EXPORT_PAGES}.")
     capture_time = captured_at if captured_at is not None else datetime.now(timezone.utc).isoformat()
@@ -138,33 +178,32 @@ def export_snapshot(handle: str, fetch: Fetch, *, max_pages: int = DEFAULT_MAX_P
             raise ValueError("Timezone required")
     except (AttributeError, TypeError, ValueError) as error:
         raise UpstreamError("captured_at must be a timezone-aware ISO date.") from error
-    try:
-        encoded_handle = quote(handle.strip(), safe="")
-    except UnicodeError as error:
-        raise UpstreamError("Curius handle contains invalid Unicode.") from error
-    profile = fetch(f"/users/{encoded_handle}")
-    if not isinstance(profile, dict):
-        raise UpstreamError("Curius returned an unexpected public profile envelope.")
-    user = _user(profile.get("user"))
+    profile = fetch("user.getByHandle", {"handle": handle.strip()})
+    if profile is None:
+        raise UpstreamError("Curius has no public profile for that handle.")
+    user = _user(profile)
     links: list[dict[str, Any]] = []
     seen: set[int] = set()
-    complete = False
+    finished = 0
     pages_read = 0
-    for page in range(max_pages):
-        response = fetch(f"/users/{user['id']}/links?page={page}")
-        pages_read += 1
-        if not isinstance(response, dict) or not isinstance(response.get("userSaved"), list):
-            raise UpstreamError("Curius returned an unexpected bookshelf envelope.")
-        batch = response["userSaved"]
-        if not batch:
-            complete = True
-            break
-        for raw in batch:
-            link = _link(raw)
-            if link["id"] in seen:
-                raise UpstreamError("Curius repeated a bookmark across pages; no snapshot was produced.")
-            seen.add(link["id"])
-            links.append(link)
+    for extra in SHELF_PASSES:
+        for page in range(max_pages):
+            response = fetch("bookmark.listByHandle",
+                             {"userId": str(user["id"]), "page": page, "limit": PAGE_SIZE, **extra})
+            pages_read += 1
+            if not isinstance(response, dict) or not isinstance(response.get("bookmarks"), list):
+                raise UpstreamError("Curius returned an unexpected bookshelf envelope.")
+            batch = response["bookmarks"]
+            if not batch:
+                finished += 1
+                break
+            for raw in batch:
+                link = _link(raw)
+                if link["id"] in seen:
+                    raise UpstreamError("Curius repeated a bookmark across pages; no snapshot was produced.")
+                seen.add(link["id"])
+                links.append(link)
+    complete = finished == len(SHELF_PASSES)
     return {
         "version": SNAPSHOT_VERSION,
         "source": SOURCE,

@@ -86,10 +86,10 @@ export default function GraphView({ token }) {
       setStatus("loading");
       setProgress({ fetched: 0, total: 1 });
       try {
-        const { graph, rootUserLink } = await expandNode(d.id, token, (f, t) =>
+        const { graph, rootHandle } = await expandNode(d.id, token, (f, t) =>
           setProgress({ fetched: f, total: t })
         );
-        rootRef.current = rootUserLink;
+        rootRef.current = rootHandle;
         graphRef.current = graph;
         renderGraph(graph.nodes, graph.edges);
         setStatus("done");
@@ -131,10 +131,10 @@ export default function GraphView({ token }) {
     setStatus("loading");
     setErrorMsg("");
     try {
-      const { graph, rootUserLink } = await crawlFromRoot(token, (fetched, total) =>
+      const { graph, rootHandle } = await crawlFromRoot(token, (fetched, total) =>
         setProgress({ fetched, total })
       );
-      rootRef.current = rootUserLink;
+      rootRef.current = rootHandle;
       graphRef.current = graph;
       renderGraph(graph.nodes, graph.edges);
       setStatus("done");

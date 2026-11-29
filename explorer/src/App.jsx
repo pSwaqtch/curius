@@ -25,10 +25,10 @@ export default function App() {
     setResponse(null);
   }, []);
 
-  const handleSubmit = useCallback(async (fieldValues) => {
+  const handleSubmit = useCallback(async (inputText) => {
     setLoading(true);
     setResponse(null);
-    const result = await executeRequest(activeEndpoint, fieldValues, token);
+    const result = await executeRequest(activeEndpoint, inputText, token);
     setResponse(result);
     setLoading(false);
   }, [activeEndpoint, token]);
@@ -60,7 +60,7 @@ export default function App() {
           <main className="main">
             {activeEndpoint ? (
               <>
-                <RequestForm endpoint={activeEndpoint} onSubmit={handleSubmit} loading={loading} />
+                <RequestForm key={activeEndpoint.id} endpoint={activeEndpoint} onSubmit={handleSubmit} loading={loading} />
                 {(loading || response) && (
                   <ResponsePane response={response} loading={loading} />
                 )}
@@ -68,9 +68,9 @@ export default function App() {
             ) : (
               <div className="placeholder">
                 <div className="placeholder-inner">
-                  <div className="placeholder-title">Curius API Explorer</div>
-                  <div className="placeholder-sub">Select an endpoint from the sidebar to get started.</div>
-                  <div className="placeholder-count">{sections.reduce((n, s) => n + s.endpoints.length, 0)} endpoints across {sections.length} sections</div>
+                  <div className="placeholder-title">Curius tRPC Explorer</div>
+                  <div className="placeholder-sub">Select a procedure from the sidebar to get started.</div>
+                  <div className="placeholder-count">{sections.reduce((n, s) => n + s.endpoints.length, 0)} procedures across {sections.length} sections</div>
                 </div>
               </div>
             )}

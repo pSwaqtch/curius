@@ -3,8 +3,6 @@ import { useState } from "react";
 const METHOD_COLORS = {
   GET: "#22c55e",
   POST: "#3b82f6",
-  PUT: "#f59e0b",
-  DELETE: "#ef4444",
 };
 
 export default function Sidebar({ sections, activeId, onSelect }) {
@@ -19,7 +17,7 @@ export default function Sidebar({ sections, activeId, onSelect }) {
 
   return (
     <nav className="sidebar">
-      <div className="sidebar-header">Endpoints</div>
+      <div className="sidebar-header">Procedures</div>
       {sections.map((section) => (
         <div key={section.name} className="section">
           <button
@@ -44,7 +42,7 @@ export default function Sidebar({ sections, activeId, onSelect }) {
                     >
                       {ep.method}
                     </span>
-                    <span className="endpoint-path">{ep.path}</span>
+                    <span className="endpoint-path">{ep.procedure}</span>
                     {ep.auth && <span className="auth-dot" title="Auth required">🔒</span>}
                   </button>
                 </li>

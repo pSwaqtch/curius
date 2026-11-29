@@ -41,8 +41,7 @@ feature is removed to make this stage appear complete. The original extension
 remains the full-feature client while its responsibilities migrate individually.
 
 SQLite has a single-writer boundary; every retained snapshot also duplicates raw
-and indexed data. `groupLinks` currently returns the complete captured histories,
-and literal search scans a user's shelf. At substantially larger imports these
+and indexed data. Literal search and the notes filter scan a user's shelf. At substantially larger imports these
 memory, disk, and scan costs become the first constraints. There is no measured
 load ceiling. Do not expose this stdlib HTTP service to a network or place several
 instances over shared SQLite storage. A hosted multi-user service requires an

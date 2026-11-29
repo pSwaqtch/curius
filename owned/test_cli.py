@@ -91,7 +91,7 @@ class CLITests(unittest.TestCase):
 
         response = BrokenResponse()
         with self.assertRaises(UpstreamError) as caught:
-            CuriusClient(token="private-token", open_url=lambda *args, **kwargs: response)("/user")
+            CuriusClient(token="private-token", open_url=lambda *args, **kwargs: response)("user.me")
         self.assertTrue(response.closed)
         self.assertNotIn("private", str(caught.exception))
 

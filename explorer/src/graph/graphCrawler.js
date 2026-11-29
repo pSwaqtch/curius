@@ -1,4 +1,5 @@
-const CACHE_KEY = "curius_graph_cache";
+// v2: users are tRPC records ({ id, name, handle }) with a `following` list; v1 held REST users.
+const CACHE_KEY = "curius_graph_cache_v2";
 
 function loadCache() {
   try {
@@ -16,52 +17,52 @@ export function clearCache() {
   localStorage.removeItem(CACHE_KEY);
 }
 
-async function fetchUser(userLink, token) {
-  const headers = { "Content-Type": "application/json" };
+// Run one tRPC query through the dev-server proxy and return `result.data`.
+async function trpcQuery(procedure, input, token) {
+  const headers = { Accept: "application/json" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(`/api/users/${userLink}`, { headers });
-  if (!res.ok) throw new Error(`Failed to fetch ${userLink}: ${res.status}`);
-  const data = await res.json();
-  return data.user;
+  const qs = input === undefined ? "" : `?input=${encodeURIComponent(JSON.stringify(input))}`;
+  const res = await fetch(`/trpc/${procedure}${qs}`, { headers });
+  if (!res.ok) throw new Error(`${procedure} failed: ${res.status}`);
+  const body = await res.json();
+  if (!body?.result || !("data" in body.result)) throw new Error(`${procedure} returned an unexpected response`);
+  return body.result.data;
 }
 
-async function fetchMe(token) {
-  const headers = {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${token}`,
-  };
-  const res = await fetch("/api/user", { headers });
-  if (!res.ok) throw new Error(`Failed to fetch /api/user: ${res.status}`);
-  const data = await res.json();
-  return data.user;
+const person = ({ id, name, handle }) => ({ id, name, handle });
+
+async function fetchFollowing(user, token) {
+  const following = await trpcQuery("user.following", { userId: user.id }, token);
+  return { ...person(user), following: (following || []).map(person) };
 }
 
-// Build nodes + edges from a cache map { userLink -> user }
-function buildGraph(cache, rootUserLink) {
+// Find a known user ID for a handle, from fetched users or anyone's following list.
+function knownUser(cache, handle) {
+  for (const user of Object.values(cache)) {
+    if (user.handle === handle) return user;
+    const followed = (user.following || []).find((u) => u.handle === handle);
+    if (followed) return followed;
+  }
+  return null;
+}
+
+// Build nodes + edges from a cache map { handle -> user with following }
+function buildGraph(cache, rootHandle) {
   const nodes = [];
   const edges = [];
   const seen = new Set();
+  const addNode = (user) => {
+    if (seen.has(user.handle)) return;
+    seen.add(user.handle);
+    nodes.push({ id: user.handle, label: user.name?.trim() || user.handle, isRoot: user.handle === rootHandle });
+  };
 
-  for (const [userLink, user] of Object.entries(cache)) {
-    if (userLink === "__me__") continue;
-    if (!seen.has(userLink)) {
-      seen.add(userLink);
-      nodes.push({
-        id: userLink,
-        label: `${user.firstName} ${user.lastName}`.trim() || userLink,
-        isRoot: userLink === rootUserLink,
-      });
-    }
-    for (const followed of user.followingUsers || []) {
-      if (!seen.has(followed.userLink)) {
-        seen.add(followed.userLink);
-        nodes.push({
-          id: followed.userLink,
-          label: `${followed.firstName} ${followed.lastName}`.trim() || followed.userLink,
-          isRoot: followed.userLink === rootUserLink,
-        });
-      }
-      edges.push({ source: userLink, target: followed.userLink });
+  for (const [handle, user] of Object.entries(cache)) {
+    if (handle === "__me__") continue;
+    addNode(user);
+    for (const followed of user.following || []) {
+      addNode(followed);
+      edges.push({ source: handle, target: followed.handle });
     }
   }
 
@@ -74,53 +75,47 @@ export async function crawlFromRoot(token, onProgress) {
   const cache = loadCache();
 
   // Fetch root user
-  let me;
-  if (cache["__me__"]) {
-    me = cache["__me__"];
-  } else {
-    me = await fetchMe(token);
+  let me = cache["__me__"];
+  if (!me) {
+    me = await fetchFollowing(await trpcQuery("user.me", undefined, token), token);
     cache["__me__"] = me;
-    cache[me.userLink] = me;
+    cache[me.handle] = me;
     saveCache(cache);
   }
 
-  const rootUserLink = me.userLink;
-  const toFetch = (me.followingUsers || []).filter(
-    (u) => !cache[u.userLink]
-  );
+  const rootHandle = me.handle;
+  const toFetch = me.following.filter((u) => !cache[u.handle]);
 
   onProgress(0, toFetch.length);
 
   for (let i = 0; i < toFetch.length; i++) {
     const u = toFetch[i];
     try {
-      const full = await fetchUser(u.userLink, token);
-      cache[u.userLink] = full;
-      saveCache(cache);
-    } catch (e) {
+      cache[u.handle] = await fetchFollowing(u, token);
+    } catch {
       // store minimal data so we don't retry on reload
-      cache[u.userLink] = { ...u, followingUsers: [] };
-      saveCache(cache);
+      cache[u.handle] = { ...u, following: [] };
     }
+    saveCache(cache);
     onProgress(i + 1, toFetch.length);
   }
 
-  return { graph: buildGraph(cache, rootUserLink), rootUserLink };
+  return { graph: buildGraph(cache, rootHandle), rootHandle };
 }
 
 // Expand a single node — fetch their following if not already cached
-export async function expandNode(userLink, token, onProgress) {
+export async function expandNode(handle, token, onProgress) {
   const cache = loadCache();
 
-  if (!cache[userLink]) {
+  if (!cache[handle]) {
     onProgress(0, 1);
-    const user = await fetchUser(userLink, token);
-    cache[userLink] = user;
+    const user = knownUser(cache, handle) ?? (await trpcQuery("user.getByHandle", { handle }, token));
+    if (!user) throw new Error(`No Curius user with handle ${handle}`);
+    cache[handle] = await fetchFollowing(user, token);
     saveCache(cache);
     onProgress(1, 1);
   }
 
-  const me = cache["__me__"];
-  const rootUserLink = me?.userLink || "";
-  return { graph: buildGraph(cache, rootUserLink), rootUserLink };
+  const rootHandle = cache["__me__"]?.handle || "";
+  return { graph: buildGraph(cache, rootHandle), rootHandle };
 }

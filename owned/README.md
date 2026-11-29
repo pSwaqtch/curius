@@ -18,9 +18,12 @@ Open `http://127.0.0.1:8765`. Use your actual Curius handle to export your books
 The sample handle above is a public profile used for verification, not your
 account. The checked-in repository contains no exported user data or JWT.
 
-The fetch command issues GET requests only, up to 100 pages by default. Use
-`--max-pages N` to adjust the bound. It preserves flags, topics, annotations,
-and unknown fields returned by the public bookshelf endpoint. It refuses duplicate
+The fetch command issues tRPC GET queries only: `user.getByHandle`, then
+`bookmark.listByHandle` in 100-row pages, once unfiltered and once with
+`filter: "toRead"`, because the unfiltered listing leaves to-read bookmarks out.
+Each pass reads up to 100 pages by default; use `--max-pages N` to adjust the bound. It maps each row to the snapshot's link
+fields and keeps the raw tRPC bookmark (tags, notes, highlights, unknown fields)
+under `upstream`. It refuses duplicate
 IDs across pages or malformed responses and does not follow redirects. Set
 `CURIUS_JWT` in the process environment if an authenticated capture is necessary;
 authenticated export completeness is currently unverified. Never commit a token
@@ -53,7 +56,8 @@ This is a loopback-only personal tool, not a deployable multi-user server.
 There is no HTTP import route or mutation proxy. The source has no external Python
 dependencies. [Architecture and limits](ADR.md) explain the boundary.
 
-Compatibility routes:
+Routes (the `/trpc` procedures answer as Curius's do for the inputs the shared
+workspace clients send):
 
 | Route | Result |
 | --- | --- |
@@ -61,11 +65,16 @@ Compatibility routes:
 | `GET /api/archive` | Owner, capture time, coverage |
 | `GET /api/archive/export` | Lossless versioned snapshot |
 | `GET /api/users/all` | Captured profiles only |
-| `GET /api/users/:uid/links` | 30-row pages; `page`, `query`, `favorited=0/1`, `toRead=0/1` |
-| `GET /api/users/:uid/followingLinks` | Latest captured save per explicitly followed user |
-| `GET /api/groupLinks` | All captured user histories, no upstream scoping claims |
+| `GET /trpc/bookmark.listByHandle` | `{ userId, page?, limit? ≤ 100 (default 50), filter?: favorites/toRead/notes, query? }` → `{ bookmarks }` |
+| `GET /trpc/user.getFollowingActivity` | `{ userId, limit? ≤ 50 }` → newest captured saves by explicitly followed users |
 
-An empty page terminates local pagination. Unknown parameters fail explicitly.
+Errors on `/trpc` use tRPC's error envelope with `data.httpStatus`. Batched calls,
+`topicSlug` and other procedures are refused explicitly. Links captured before the
+tRPC exporter are presented as bookmarks; captured tRPC bookmarks are returned
+as-is. As on Curius, the unfiltered listing leaves out to-read bookmarks; the
+`toRead` filter returns them.
+
+An empty page terminates local pagination. Unknown input fields fail explicitly.
 Local search matches literal text in title, URL, and snippet; it differs from
 upstream passage search. Empty databases, absent users, invalid input, unavailable
 databases, and request failures surface errors. Host/origin checks and CSP constrain

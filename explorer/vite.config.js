@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/api': {
+      '/trpc': {
         target: 'https://curius.app',
         changeOrigin: true,
         secure: true,

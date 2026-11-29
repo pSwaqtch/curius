@@ -1,71 +1,24 @@
 import { BASE_URL } from "./endpoints";
 
-// Build a nested object from dotted key paths, e.g. "highlight.text" -> { highlight: { text: val } }
-function setNestedKey(obj, keyPath, value) {
-  const parts = keyPath.split(".");
-  let cur = obj;
-  for (let i = 0; i < parts.length - 1; i++) {
-    if (!cur[parts[i]]) cur[parts[i]] = {};
-    cur = cur[parts[i]];
-  }
-  cur[parts[parts.length - 1]] = value;
-}
-
-function coerce(value, type) {
-  if (value === "" || value === undefined) return undefined;
-  if (type === "number") return Number(value);
-  if (type === "boolean") return value === "true" || value === true;
-  return value;
-}
-
-export async function executeRequest(endpoint, fieldValues, token) {
-  let path = endpoint.path;
-  const queryParams = {};
-  const bodyObj = {};
-
-  for (const field of endpoint.fields) {
-    const raw = fieldValues[field.name];
-    const val = coerce(raw, field.type);
-    if (val === undefined || val === "") continue;
-
-    if (field.paramType === "path") {
-      path = path.replace(`:${field.name}`, encodeURIComponent(val));
-    } else if (field.paramType === "query") {
-      queryParams[field.name] = val;
-    } else if (field.paramType === "body") {
-      const key = field.bodyKey || field.name;
-      // handle comma-separated arrays for uids/topics
-      if ((field.name === "uids" || field.name === "topics" || field.name === "toUids") && typeof val === "string") {
-        const arr = val.split(",").map((s) => s.trim()).filter(Boolean);
-        setNestedKey(bodyObj, key, field.type === "number" ? arr.map(Number) : arr);
-      } else {
-        setNestedKey(bodyObj, key, val);
-      }
-    }
+/** Run one tRPC procedure: queries GET `?input=<JSON>`, mutations POST the JSON input as the body. */
+export async function executeRequest(endpoint, inputText, token) {
+  let input;
+  try {
+    input = inputText.trim() ? JSON.parse(inputText) : undefined;
+  } catch (err) {
+    return { ok: false, status: 0, statusText: "Invalid JSON input", data: { error: err.message }, elapsed: 0, url: endpoint.path };
   }
 
-  const qs = new URLSearchParams(queryParams).toString();
-  const url = `${BASE_URL}${path}${qs ? "?" + qs : ""}`;
+  const isQuery = endpoint.method === "GET";
+  let url = `${BASE_URL}${endpoint.path}`;
+  if (isQuery && input !== undefined) url += `?input=${encodeURIComponent(JSON.stringify(input))}`;
 
-  const headers = { "Content-Type": "application/json" };
+  const headers = { Accept: "application/json" };
+  if (!isQuery) headers["Content-Type"] = "application/json";
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  const opts = {
-    method: endpoint.method,
-    mode: "cors",
-    credentials: "include",
-    headers,
-  };
-
-  if (!["GET", "DELETE"].includes(endpoint.method) || Object.keys(bodyObj).length > 0) {
-    if (Object.keys(bodyObj).length > 0) {
-      opts.body = JSON.stringify(bodyObj);
-    }
-  }
-  // DELETE with body
-  if (endpoint.method === "DELETE" && Object.keys(bodyObj).length > 0) {
-    opts.body = JSON.stringify(bodyObj);
-  }
+  const opts = { method: endpoint.method, headers };
+  if (!isQuery && input !== undefined) opts.body = JSON.stringify(input);
 
   const start = Date.now();
   try {

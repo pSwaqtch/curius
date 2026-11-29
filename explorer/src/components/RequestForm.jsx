@@ -1,26 +1,19 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 
 const METHOD_COLORS = {
   GET: "#22c55e",
   POST: "#3b82f6",
-  PUT: "#f59e0b",
-  DELETE: "#ef4444",
 };
 
+const exampleText = (endpoint) => (endpoint.input == null ? "" : JSON.stringify(endpoint.input, null, 2));
+
 export default function RequestForm({ endpoint, onSubmit, loading }) {
-  const [values, setValues] = useState({});
-
-  // Reset form when endpoint changes
-  useEffect(() => {
-    setValues({});
-  }, [endpoint.id]);
-
-  const handleChange = (name, val) =>
-    setValues((prev) => ({ ...prev, [name]: val }));
+  // App remounts this form per procedure (key), so the input starts from that procedure's example
+  const [inputText, setInputText] = useState(() => exampleText(endpoint));
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    onSubmit(values);
+    onSubmit(inputText);
   };
 
   return (
@@ -33,6 +26,7 @@ export default function RequestForm({ endpoint, onSubmit, loading }) {
           {endpoint.method}
         </span>
         <code className="request-path">{endpoint.path}</code>
+        <span className="field-meta">{endpoint.kind}</span>
         {endpoint.auth && (
           <span className="auth-required">🔒 Auth required</span>
         )}
@@ -40,54 +34,28 @@ export default function RequestForm({ endpoint, onSubmit, loading }) {
       <p className="endpoint-description">{endpoint.description}</p>
 
       <form onSubmit={handleSubmit}>
-        {endpoint.fields.length === 0 ? (
-          <p className="no-fields">No parameters required.</p>
-        ) : (
-          <div className="fields">
-            {endpoint.fields.map((field) => (
-              <div key={field.name} className="field-row">
-                <label className="field-label">
-                  <span className="field-name">{field.label}</span>
-                  <span className="field-meta">
-                    [{field.paramType}
-                    {field.type === "number" ? ", number" : ""}
-                    {field.type === "boolean" ? ", boolean" : ""}]
-                  </span>
-                </label>
-                {field.type === "textarea" ? (
-                  <textarea
-                    className="field-input field-textarea"
-                    value={values[field.name] || ""}
-                    onChange={(e) => handleChange(field.name, e.target.value)}
-                    placeholder={field.label}
-                    rows={3}
-                  />
-                ) : field.type === "boolean" ? (
-                  <select
-                    className="field-input"
-                    value={values[field.name] ?? ""}
-                    onChange={(e) => handleChange(field.name, e.target.value)}
-                  >
-                    <option value="">— select —</option>
-                    <option value="true">true</option>
-                    <option value="false">false</option>
-                  </select>
-                ) : (
-                  <input
-                    className="field-input"
-                    type={field.type === "password" ? "password" : field.type === "number" ? "number" : "text"}
-                    value={values[field.name] || ""}
-                    onChange={(e) => handleChange(field.name, e.target.value)}
-                    placeholder={field.label}
-                  />
-                )}
-              </div>
-            ))}
+        <div className="fields">
+          <div className="field-row">
+            <label className="field-label">
+              <span className="field-name">Input (JSON)</span>
+              <span className="field-meta">
+                [{endpoint.method === "GET" ? "?input= query string" : "request body"}
+                {endpoint.inferred ? ", example inferred from a call site" : ""}
+                {endpoint.input == null ? ", none expected" : ""}]
+              </span>
+            </label>
+            <textarea
+              className="field-input field-textarea"
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              placeholder="No input"
+              rows={Math.min(12, Math.max(3, inputText.split("\n").length))}
+            />
           </div>
-        )}
+        </div>
 
         <button className="send-btn" type="submit" disabled={loading}>
-          {loading ? "Sending…" : `Send ${endpoint.method}`}
+          {loading ? "Sending…" : `Send ${endpoint.kind}`}
         </button>
       </form>
     </div>
