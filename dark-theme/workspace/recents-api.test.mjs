@@ -12,12 +12,18 @@ const request = () => ({ userId: 42, signal: new AbortController().signal });
 test("several saves from one person stay, newest first, with split names", () => {
   const result = toRecentSaves(activity);
   assert.deepEqual(result.map((save) => save.link.id), [1, 3, 2]);
-  assert.deepEqual(result[0].user, { id: 10, firstName: "Ada", lastName: "Love Lace", userLink: "ada" });
+  assert.deepEqual(result[0].user, { id: "10", firstName: "Ada", lastName: "Love Lace", userLink: "ada" });
   assert.deepEqual(result[0].link, { id: 1, link: "https://example.com/1", title: "Link 1", createdDate: "2026-11-23T10:00:00Z" });
 });
 
+test("newer accounts with opaque string IDs are accepted", () => {
+  const opaque = { ...user, id: "pvJzPL1cOMrA9MpiiV42uyaHrucj4GTI", handle: "pavan", name: "pavan" };
+  const result = toRecentSaves([...activity, row(4, "2026-11-24T10:00:00Z", opaque)]);
+  assert.deepEqual(result[0].user, { id: opaque.id, firstName: "pavan", lastName: "", userLink: "pavan" });
+});
+
 test("malformed activity responses are rejected", () => {
-  for (const value of [null, {}, [null], [{ user, link: {} }], [{ user: { ...user, id: "x" }, link: row(1).link }]]) {
+  for (const value of [null, {}, [null], [{ user, link: {} }], [{ user: { ...user, id: "" }, link: row(1).link }], [{ user: { ...user, id: 10 }, link: row(1).link }]]) {
     assert.throws(() => toRecentSaves(value), /unexpected recent-links/);
   }
 });

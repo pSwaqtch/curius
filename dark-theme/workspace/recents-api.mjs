@@ -1,12 +1,11 @@
 /** Read recent saves from followed people, newest first, in one bounded request. */
 
 import { createCuriusReader } from "./api-reader.mjs";
-import { userIdOf } from "./model.mjs";
 
 /** Curius rejects larger limits for this procedure. */
 export const ACTIVITY_LIMIT = 50;
 
-/** @typedef {{id: number, firstName: string, lastName?: string, userLink: string}} Reader */
+/** @typedef {{id: string, firstName: string, lastName?: string, userLink: string}} Reader */
 /** @typedef {{user: Reader, link: import('./model.mjs').SavedLink}} RecentSave */
 
 /** Convert `user.getFollowingActivity` rows into recent saves, rejecting malformed responses.
@@ -16,8 +15,9 @@ export function toRecentSaves(data) {
   const saves = data.map((row) => {
     const user = row?.user;
     const link = row?.link;
-    const id = userIdOf(user?.id);
-    if (!Number.isSafeInteger(id) || typeof user.handle !== "string" || typeof user.name !== "string"
+    // Older Curius accounts have numeric-string IDs ("2445"); newer ones have opaque strings.
+    const id = user?.id;
+    if (typeof id !== "string" || !id || typeof user.handle !== "string" || typeof user.name !== "string"
       || !Number.isSafeInteger(link?.id) || typeof link.url !== "string") return null;
     const [firstName = "", ...rest] = user.name.trim().split(/\s+/);
     const createdDate = typeof row.createdAt === "string" ? row.createdAt : undefined;
@@ -29,7 +29,7 @@ export function toRecentSaves(data) {
   });
   if (saves.some((save) => save === null)) throw new Error("Curius returned an unexpected recent-links response.");
   const savedAt = (/** @type {RecentSave} */ save) => Date.parse(save.link.createdDate ?? "") || 0;
-  return /** @type {RecentSave[]} */ (saves).sort((a, b) => savedAt(b) - savedAt(a) || a.user.id - b.user.id || b.link.id - a.link.id);
+  return /** @type {RecentSave[]} */ (saves).sort((a, b) => savedAt(b) - savedAt(a) || a.user.id.localeCompare(b.user.id) || b.link.id - a.link.id);
 }
 
 /** @param {import('./api-reader.mjs').ReaderDependencies} dependencies */
